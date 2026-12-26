@@ -68,6 +68,30 @@ swift test --package-path Packages/ZulipKit                 # package tests
 swift run --package-path Packages/ZulipKit zulip-harness    # headless harness
 ```
 
+For an iOS Simulator build, avoid device provisioning entirely:
+
+```bash
+xcodebuild -project Zephyr.xcodeproj -scheme Zephyr -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+```
+
+For a physical iPhone or iPad, Xcode must be signed into the developer account
+that owns the app and extension bundle IDs. Automatic signing may need
+provisioning updates enabled:
+
+```bash
+xcodebuild -project Zephyr.xcodeproj -scheme Zephyr -sdk iphoneos -allowProvisioningUpdates build
+```
+
+Personal Apple Teams cannot provision this app's production capabilities:
+Communication Notifications, iCloud Key-Value Storage, or the shared App
+Group used by the widget and share extension. They also cannot claim bundle
+IDs that are already registered to another team. For Personal Team testing,
+use unique development bundle IDs, remove those unsupported iOS entitlements,
+and use the same DEVELOPMENT_TEAM setting for the app and every embedded
+extension. This disables iCloud settings sync and shared widget/share storage.
+Restore the production bundle IDs, capabilities, App Group, and paid-team
+signing before shipping.
+
 The harness signs in (env vars, or `… zulip-harness login` to fetch a key interactively),
 syncs, prints recent messages, and streams live events until ^C.
 
