@@ -11,6 +11,7 @@ struct MainSplitView: View {
     /// writes here, changing only this window.
     @Binding var selectedAccount: Account.ID?
     @State private var selection: Destination?
+    @State private var feedTimeline = FeedTransitionCoordinator()
     /// One-shot: the message a freshly opened window lands on.
     @State private var initialNear: Int?
     @State private var search: SidebarSearchModel
@@ -484,6 +485,7 @@ struct MainSplitView: View {
         }
         // ⌘[ / ⌘]: this window's navigation history.
         .onChange(of: selection) { old, _ in
+            feedTimeline.navigationChanged(to: selection)
             if historyNavigation {
                 historyNavigation = false
             } else if let old {
@@ -1145,16 +1147,16 @@ struct MainSplitView: View {
                     .id(Destination.summary)
             case .conversation(let key):
                 TranscriptView(
-                    store: store, conversation: key, selection: $selection, scene: scene)
+                    store: store, conversation: key, selection: $selection, scene: scene, timeline: feedTimeline)
                     .id(key)
             case .channel(let streamId):
                 ChannelFeedView(
-                    store: store, streamId: streamId, selection: $selection, scene: scene)
+                    store: store, streamId: streamId, selection: $selection, scene: scene, timeline: feedTimeline)
                     .id(streamId)
             case .channelTopics(let streamId) where !store.showsTopics(streamId: streamId):
                 // No topics to list: the channel is the conversation.
                 ChannelFeedView(
-                    store: store, streamId: streamId, selection: $selection, scene: scene)
+                    store: store, streamId: streamId, selection: $selection, scene: scene, timeline: feedTimeline)
                     .id(streamId)
             case .channelTopics(let streamId):
                 ChannelTopicsView(store: store, streamId: streamId, selection: $selection)

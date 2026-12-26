@@ -40,6 +40,7 @@ struct TranscriptView: View {
     @Binding var selection: Destination?
     /// The window, for per-window scroll memory (FeedWarmCache).
     let scene: FeedWarmCache.Scene
+    let timeline: FeedTransitionCoordinator?
 
     @Environment(KeyboardRouter.self) private var keys
     @State private var model: MessageListModel?
@@ -48,11 +49,12 @@ struct TranscriptView: View {
 
     init(
         store: PerAccountStore, conversation: ConversationKey,
-        selection: Binding<Destination?>, scene: FeedWarmCache.Scene
+        selection: Binding<Destination?>, scene: FeedWarmCache.Scene, timeline: FeedTransitionCoordinator? = nil
     ) {
         self.store = store
         self.conversation = conversation
         self.scene = scene
+        self.timeline = timeline
         _selection = selection
         // A recently viewed conversation resumes its parked model, and a
         // cold one opens on its cached messages — set before the first
@@ -81,6 +83,14 @@ struct TranscriptView: View {
         return conversation.displayTitle(in: store)
     }
 
+    private var channelContext: MessageListModel? {
+        guard case .topic(let streamId, _) = conversation, store.showsTopics(streamId: streamId) else { return nil }
+        let narrow = Narrow.channel(streamId: streamId)
+        return FeedWarmCache.shared.lookupOrPreview(
+            narrow: narrow, store: store, scene: scene,
+            makeModel: { MessageListModel(store: store, narrow: narrow) })?.model
+    }
+
     var body: some View {
         Group {
             if let model, model.didInitialFetch {
@@ -92,7 +102,9 @@ struct TranscriptView: View {
                     store: store, model: model, cache: cache,
                     marksArrivalsRead: true,
                     scrollMemory: scrollMemory,
-                    linkTarget: keys.highlightMessageId)
+                    linkTarget: keys.highlightMessageId, timeline: timeline,
+                    channelContext: channelContext,
+                    expandChannel: { streamId in selection = .channel(streamId: streamId) })
                     .id(model.id)
             } else {
                 ProgressView()

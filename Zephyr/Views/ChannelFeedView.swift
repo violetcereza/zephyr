@@ -9,6 +9,7 @@ struct ChannelFeedView: View {
     @Binding var selection: Destination?
     /// The window, for per-window scroll memory (FeedWarmCache).
     let scene: FeedWarmCache.Scene
+    let timeline: FeedTransitionCoordinator?
 
     @Environment(KeyboardRouter.self) private var keys
     @State private var model: MessageListModel?
@@ -17,11 +18,12 @@ struct ChannelFeedView: View {
 
     init(
         store: PerAccountStore, streamId: Int, selection: Binding<Destination?>,
-        scene: FeedWarmCache.Scene
+        scene: FeedWarmCache.Scene, timeline: FeedTransitionCoordinator? = nil
     ) {
         self.store = store
         self.streamId = streamId
         self.scene = scene
+        self.timeline = timeline
         _selection = selection
         // A recently viewed channel resumes its parked model, and a cold
         // one opens on its cached messages — set before the first layout
@@ -51,7 +53,7 @@ struct ChannelFeedView: View {
                     // read — opening the channel doesn't clear its backlog.
                     marksReadOnView: true,
                     scrollMemory: scrollMemory,
-                    linkTarget: keys.highlightMessageId)
+                    linkTarget: keys.highlightMessageId, timeline: timeline)
                     // Keyed by model: see TranscriptView.
                     .id(model.id)
             } else {

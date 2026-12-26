@@ -48,6 +48,13 @@ struct MessageFeedList: View {
     /// unread marker or a parked position. Read once, in init — the
     /// target must be the anchor before the first layout.
     var linkTarget: Int?
+    let timeline: FeedTransitionCoordinator?
+    let channelContext: MessageListModel?
+    let expandChannel: ((Int) -> Void)?
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @State var transition: FeedTransition?
+    @State var anchorSpace: CGFloat = 0
+    @State var activityFrames = ActivityFrames()
 
     @Environment(KeyboardRouter.self) var keys
     /// The feed's scroll position and everything that moves it.
@@ -84,6 +91,10 @@ struct MessageFeedList: View {
     /// moves and typing never rebuild it.
     final class SectionsMemo {
         var version: Int?
+        var contextVersion: Int?
+        var contextID: ObjectIdentifier?
+        var historyBounds = [Bool]()
+        var rendered: [String: Item] = [:]
         var markerId: Int?
         var day: Date?
         var headerMode: HeaderMode?
@@ -116,7 +127,8 @@ struct MessageFeedList: View {
         marksArrivalsRead: Bool = false,
         marksReadOnView: Bool = false,
         scrollMemory: FeedScrollMemory? = nil,
-        linkTarget: Int? = nil
+        linkTarget: Int? = nil, timeline: FeedTransitionCoordinator? = nil,
+        channelContext: MessageListModel? = nil, expandChannel: ((Int) -> Void)? = nil
     ) {
         self.store = store
         self.model = model
@@ -129,6 +141,11 @@ struct MessageFeedList: View {
         self.marksReadOnView = marksReadOnView && !ScreenshotMode.isOn
         self.scrollMemory = scrollMemory
         self.linkTarget = linkTarget
+        self.timeline = timeline
+        self.channelContext = channelContext
+        self.expandChannel = expandChannel
+        let motion = linkTarget == nil ? timeline?.prepare(for: model, store: store) : nil
+        _transition = State(initialValue: motion)
         // Where the feed opens — decided here, because the scroller must
         // have its target before the first layout pass. Decision only
         // (this init re-runs on every parent re-evaluation).
@@ -161,6 +178,10 @@ struct MessageFeedList: View {
             model.messages.contains { $0.id == id } ? id : nil
         }
         if linked != nil { restored = nil }
+        if let motion {
+            restored = .row(motion.anchor)
+            reaimId = nil
+        }
         _pendingMarkerReaim = State(initialValue: reaimId)
         _openingMarkerId = State(
             initialValue: reaimId
@@ -204,9 +225,13 @@ struct MessageFeedList: View {
         case daySeparator(String)
         case unreadMarker
         case message(Message, showHeader: Bool)
+        case activity(FeedTimeline.Activity)
+        case timelineHeader(ConversationKey, Int)
 
         var id: String {
             switch self {
+            case .timelineHeader(_, let row): "hdr-\(row)"
+            case .activity(let activity): activity.id
             case .daySeparator(let label): "day-\(label)"
             case .unreadMarker: FeedScroller.markerId
             case .message(let message, _): FeedScroller.rowId(message.id)
@@ -234,11 +259,27 @@ struct MessageFeedList: View {
         let today = Calendar.current.startOfDay(for: .now)
         if let cached = memo.sections, memo.markerId == model.firstUnreadMarkerId,
            memo.day == today, memo.version == model.messagesVersion,
+           memo.contextVersion == channelContext?.messagesVersion,
+           memo.contextID == channelContext.map(ObjectIdentifier.init),
+           memo.historyBounds == [model.haveOldest, model.haveNewest],
            memo.headerMode == headerMode
         {
             return cached
         }
         let built = PerfLog.measure("FeedList.sections") { buildSections() }
+        memo.contextVersion = channelContext?.messagesVersion
+        memo.contextID = channelContext.map(ObjectIdentifier.init)
+        memo.historyBounds = [model.haveOldest, model.haveNewest]
+        memo.rendered = [:]
+        if timeline != nil {
+            for section in built {
+                if let key = section.headerKey, let row = section.headerFirstMessageId {
+                    let header = Item.timelineHeader(key, row)
+                    memo.rendered[header.id] = header
+                }
+                for item in section.items { memo.rendered[item.id] = item }
+            }
+        }
         memo.version = model.messagesVersion
         memo.markerId = model.firstUnreadMarkerId
         memo.day = today
@@ -276,7 +317,21 @@ struct MessageFeedList: View {
         var lastKey: ConversationKey?
         var lastSender: Int?
         var lastTimestamp = 0
+        var activity: [Int: FeedTimeline.Activity] = [:]
+        var trailing: FeedTimeline.Activity?
+        if let channelContext, case .topic(let streamId, let topic) = model.narrow {
+            for group in FeedTimeline.activity(
+                channel: channelContext.messages, focused: model.messages, streamId: streamId,
+                topic: topic, haveOldest: model.haveOldest, haveNewest: model.haveNewest
+            ) {
+                if let next = group.nextRow { activity[next] = group } else { trailing = group }
+            }
+        }
         for message in model.messages {
+            if let group = activity[message.id] {
+                current.items.append(.activity(group))
+                lastSender = nil
+            }
             let date = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
             let day = Calendar.current.dateComponents([.year, .month, .day], from: date)
             if day != lastDay {
@@ -307,6 +362,7 @@ struct MessageFeedList: View {
         if current.headerKey != nil || !current.items.isEmpty {
             out.append(current)
         }
+        if let trailing { out[out.count - 1].items.append(.activity(trailing)) }
         return out
     }
 
@@ -343,7 +399,10 @@ struct MessageFeedList: View {
                         if PerfLog.enabled {
                             scroller.trace = { print("perf scroll: \($0)") }
                         }
+                        timeline?.register(model: model, store: store, scroller: scroller,
+                                           memo: sectionsMemo, activity: activityFrames)
                         scroller.onLayout = {
+                            timeline?.record(scroller, activityFrames)
                             pinnedHeader.update(
                                 rows: scroller.rows, viewportHeight: scroller.viewportHeight
                             ) { sectionsMemo.runs[$0]?.run }
@@ -564,6 +623,10 @@ struct MessageFeedList: View {
     @ViewBuilder
     func feedRow(_ item: Item) -> some View {
         switch item {
+        case .timelineHeader(let key, let row):
+            conversationHeader(key, row: row)
+        case .activity(let group):
+            activityRow(group)
         case .daySeparator(let label):
             // Web-style: a rule from the left edge up to the date, date on
             // the right in small caps.
@@ -638,14 +701,20 @@ struct MessageFeedList: View {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.items) { item in
-                            feedRow(item)
+                            switch item {
+                            case .message:
+                                feedRow(item)
+                            default:
+                                feedRow(item).timelineFrame(item.id, in: activityFrames)
+                            }
                         }
                     } header: {
                         if let key = section.headerKey,
                            let firstMessageId = section.headerFirstMessageId {
                             FeedRunHeader(pinned: pinnedHeader, firstRow: firstMessageId) {
-                                conversationHeader(key)
+                                conversationHeader(key, row: firstMessageId)
                             }
+                            .timelineFrame("hdr-\(firstMessageId)", in: activityFrames)
                             .id("hdr-\(firstMessageId)")
                         }
                     }
@@ -676,16 +745,17 @@ struct MessageFeedList: View {
                 // breathing room (in place of stack padding, which the
                 // scroll anchor couldn't reach).
                 Color.clear
-                    .frame(height: 12)
+                    .frame(height: 12 + anchorSpace)
                     .feedEnd(scroller: scroller)
             }
             .scrollTargetLayout()
+            .opacity(transition == nil || reduceMotion ? 1 : 0)
             .padding(.horizontal, 16)
             // Hover, cursor rects, and clicks pause while scrolling.
             // Content only — the scroll view itself still receives
             // wheel/trackpad events, and the jump-to-bottom overlay
             // (outside the content) stays clickable.
-            .allowsHitTesting(!scroller.pausesHitTesting)
+            .allowsHitTesting(!scroller.pausesHitTesting && transition == nil)
         }
         // Clicking or tapping empty feed space (not on a message) drops
         // the selection, like Escape — rows and interactive content
@@ -701,7 +771,7 @@ struct MessageFeedList: View {
         // message row. Transcripts that mark the whole conversation read
         // install no visibility tracking at all.
         .modifier(VisibleMessageTargets(
-            enabled: marksReadOnView,
+            enabled: marksReadOnView, obscured: transition != nil && !reduceMotion,
             action: { identifiers in noteSeen(identifiers) },
             onReaderAway: { readerWentAway() },
             onReaderReturn: { readerReturned() }))
@@ -716,18 +786,25 @@ struct MessageFeedList: View {
                 if let key = sectionsMemo.runs[firstRow]?.key {
                     // Inset as the stack is, so it sits exactly over its
                     // run's own header.
-                    conversationHeader(key)
+                    conversationHeader(key, row: firstRow)
                         .padding(.horizontal, 16)
                 }
             }
+            .opacity(transition == nil || reduceMotion ? 1 : 0)
         }
+        .modifier(FeedMotion(feed: self))
     }
 
-    func conversationHeader(_ key: ConversationKey) -> some View {
+    func conversationHeader(_ key: ConversationKey, row: Int) -> some View {
         ConversationHeaderRow(
             store: store, conversationKey: key,
             includeChannel: headerMode == .channelAndTopic,
-            onTap: onHeaderTap)
+            onTap: onHeaderTap.map { action in
+                { key in
+                    timeline?.preferred = row
+                    action(key)
+                }
+            })
     }
 
     /// The open put a parked row back, rather than landing on the NEW

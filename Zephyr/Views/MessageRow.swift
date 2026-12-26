@@ -20,6 +20,7 @@ struct MessageRow: View {
     /// every cross-conversation feed): the context menu leads with a jump
     /// to the message in its topic (or DM thread).
     var offersConversationJump = false
+    var isTimelineSnapshot = false
 
     @Environment(KeyboardRouter.self) private var keys
     @Environment(\.openWindow) private var openWindow
@@ -529,7 +530,7 @@ struct MessageRow: View {
     }
 
     private func consumeActionRequest() {
-        guard let request = keys.messageActionRequest, request.messageId == message.id
+        guard !isTimelineSnapshot, let request = keys.messageActionRequest, request.messageId == message.id
         else { return }
         keys.messageActionRequest = nil
         switch request.action {
