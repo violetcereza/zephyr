@@ -12,6 +12,8 @@ import ZulipModel
 /// wants — open here, follow this arrival, land on that message, reveal
 /// the selection — and draws from the three things it publishes.
 struct MessageFeedList: View {
+    @AppStorage("messageAppearance") private var messageAppearance = MessageAppearance.forum
+
     /// How conversation-run headers render: hidden (single-topic/DM
     /// transcripts), topic name only (a channel's own feed), or
     /// "#channel › topic" (cross-channel views like Mentions).
@@ -203,13 +205,13 @@ struct MessageFeedList: View {
     enum Item: Identifiable {
         case daySeparator(String)
         case unreadMarker
-        case message(Message, showHeader: Bool)
+        case message(Message, showHeader: Bool, joinsNext: Bool)
 
         var id: String {
             switch self {
             case .daySeparator(let label): "day-\(label)"
             case .unreadMarker: FeedScroller.markerId
-            case .message(let message, _): FeedScroller.rowId(message.id)
+            case .message(let message, _, _): FeedScroller.rowId(message.id)
             }
         }
     }
@@ -257,7 +259,7 @@ struct MessageFeedList: View {
         for section in sections {
             guard let key = section.headerKey else { continue }
             let rows = section.items.compactMap { item -> Int? in
-                if case .message(let message, _) = item { message.id } else { nil }
+                if case .message(let message, _, _) = item { message.id } else { nil }
             }
             guard let first = rows.first, let last = rows.last else { continue }
             var markerLeads = false
@@ -300,7 +302,11 @@ struct MessageFeedList: View {
                 lastSender = nil  // The run restarts under the marker.
             }
             let showHeader = message.senderId != lastSender || message.timestamp - lastTimestamp > 300
-            current.items.append(.message(message, showHeader: showHeader))
+            if !showHeader, case .message(let previous, let header, _) = current.items.last {
+                current.items[current.items.count - 1] =
+                    .message(previous, showHeader: header, joinsNext: true)
+            }
+            current.items.append(.message(message, showHeader: showHeader, joinsNext: false))
             lastSender = message.senderId
             lastTimestamp = message.timestamp
         }
@@ -586,12 +592,13 @@ struct MessageFeedList: View {
                     .foregroundStyle(.red)
             }
             .padding(.vertical, 6)
-        case .message(let message, let showHeader):
+        case .message(let message, let showHeader, let joinsNext):
             // Rows read selection and highlight themselves: as arguments
             // here, every arrow key re-rendered the whole feed.
             MessageRow(
                 store: store, message: message,
-                showHeader: showHeader, cache: cache,
+                showHeader: showHeader, joinsNext: joinsNext, appearance: messageAppearance,
+                cache: cache,
                 useMatchHighlights: useMatchHighlights,
                 showsConversationJump: showsConversationJump,
                 offersConversationJump: offersConversationJump)
