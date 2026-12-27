@@ -22,9 +22,8 @@ struct MainSplitView: View {
     /// iPad window): the root list at launch, then whatever is open — so
     /// folding a Duo mid-conversation keeps the conversation on screen.
     @State private var preferredCompactColumn = NavigationSplitViewColumn.sidebar
-    /// Live sidebar column width — gates the realm logo, which hides
-    /// entirely when it wouldn't fit (never the overflow menu). The first
-    /// frame's toolbar is laid out before the column is measured, so a
+    /// Sidebar width determines whether the menu uses the wide logo or
+    /// square icon. Before the first column measurement, a
     /// fixed default showed the wide logo for a frame before the real
     /// width swapped it for the icon, rebuilding the toolbar. A restored
     /// window has its own width; a new one opens at the width the last
@@ -41,7 +40,7 @@ struct MainSplitView: View {
     /// The column's latest measured width. A box, applied only once the
     /// window is up: a window's opening layout measures the column at its
     /// minimum (144) before the restored width (223.5) lands, and taking
-    /// that pass hid the logo, then put it back.
+    /// that pass briefly replaced the wide logo with the icon.
     private final class SidebarMeasure {
         var width: CGFloat?
         var windowShown = false
@@ -190,7 +189,7 @@ struct MainSplitView: View {
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320)
                 // A real sidebar navigation bar: the iPadOS window controls
                 // dock into this row — without it they float over a bare
-                // strip. The realm's logo fills the bar (no glass lozenge,
+                // strip. The server menu shows the realm logo (so
                 // no redundant name when an image will render).
                 .navigationTitle(
                     hasRealmImage ? "" : (store.realmName ?? "Zephyr"))
@@ -202,17 +201,12 @@ struct MainSplitView: View {
                     search: search, selection: $selection,
                     isCompact: horizontalSizeClass == .compact))
                 .toolbar {
-                    #if os(visionOS)
-                    // No shared toolbar background to hide on visionOS.
                     ToolbarItem(placement: .topBarLeading) {
-                        RealmLogoView(store: store, height: 30)
+                        ServerMenu(
+                            store: store, selectedAccount: $selectedAccount,
+                            height: 30, maxWidth: 150)
+                            .popoverTip(PerWindowServersTip())
                     }
-                    #else
-                    ToolbarItem(placement: .topBarLeading) {
-                        RealmLogoView(store: store, height: 30)
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                    #endif
                     if horizontalSizeClass == .compact {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Settings", systemImage: "gear") {
@@ -253,12 +247,7 @@ struct MainSplitView: View {
                     sidebarMeasure.width = width
                     if sidebarMeasure.windowShown { storeSidebarWidth(width) }
                 }
-                // The realm's logo sits flush against the window controls:
-                // the system sidebar toggle (which would otherwise come
-                // first) is removed and re-added after the logo. When the
-                // sidebar is too narrow the logo hides outright rather
-                // than dropping into the toolbar's overflow menu, and the
-                // hidden shared background drops the glass lozenge.
+                // Keep the server menu next to the window controls.
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
                     if columnVisibility != .detailOnly {
@@ -268,19 +257,12 @@ struct MainSplitView: View {
                             }
                             .help("Hide Sidebar")
                         }
-                        // ~150pt reserves the window controls + toggle; the
-                        // view fits-or-falls-back (wide mark → square icon)
-                        // within what's left, and below icon size the item
-                        // drops outright — never the ">>" overflow submenu.
-                        if sidebarWidth - 150 >= 20 {
-                            ToolbarItem(placement: .automatic) {
-                                RealmLogoView(store: store, maxWidth: sidebarWidth - 150)
-                                    // The logo is inert decoration, but a toolbar
-                                    // item still swallows mouse-downs — this hands
-                                    // them back to window dragging.
-                                    .gesture(WindowDragGesture())
-                            }
-                            .sharedBackgroundVisibility(.hidden)
+                        // Reserve room for the window controls, toggle and menu padding.
+                        ToolbarItem(placement: .automatic) {
+                            ServerMenu(
+                                store: store, selectedAccount: $selectedAccount,
+                                maxWidth: sidebarWidth - 170)
+                                .popoverTip(PerWindowServersTip())
                         }
                     }
                 }
@@ -789,14 +771,6 @@ struct MainSplitView: View {
 
     @ToolbarContentBuilder
     private var detailTrailingToolbar: some ToolbarContent {
-            // The server menu shows only with multiple servers — Settings
-            // lives in the app menu on macOS and the toolbar gear on iOS.
-            if model.global.enabledAccounts.count > 1 {
-                ToolbarItem(placement: .automatic) {
-                    ServerMenu(store: store, selectedAccount: $selectedAccount)
-                        .popoverTip(PerWindowServersTip())
-                }
-            }
             #if os(macOS)
             // Contextual share, like iOS: appears while a message or
             // attachment is selected. The picker anchors to the button;
