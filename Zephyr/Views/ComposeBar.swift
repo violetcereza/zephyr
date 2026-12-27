@@ -307,6 +307,7 @@ struct ComposeBar: View {
     @State private var linkTopicsLoading: Set<Int> = []
     @State private var loadingAllLinkTopics = false
     @FocusState private var messageFocused: Bool
+    @Environment(\.zulipEmojiFont) private var emojiFont
     @Environment(KeyboardRouter.self) private var keys
     @Environment(AppModel.self) private var model
     @State private var uploadOwnerId = UUID()
@@ -1091,7 +1092,7 @@ struct ComposeBar: View {
         case .emoji(let entry):
             HStack(spacing: 6) {
                 if let character = entry.character {
-                    Text(character)
+                    Text(character).font(emojiFont)
                 } else if let src = entry.realmSrc,
                           let image = EmojiImageLoader.shared.image(
                             src: src, connection: store.connection) {

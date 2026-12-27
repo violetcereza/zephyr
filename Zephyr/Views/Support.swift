@@ -7,6 +7,19 @@ import ZulipModel
 import UIKit
 #endif
 
+extension Font {
+    // Zulip omits the emoji presentation selector from codes like 2764.
+    static func zulipEmoji(size: CGFloat) -> Font {
+        .custom("AppleColorEmoji", fixedSize: size)
+    }
+}
+
+extension EnvironmentValues {
+    var zulipEmojiFont: Font {
+        .zulipEmoji(size: (font ?? .body).resolve(in: fontResolutionContext).pointSize)
+    }
+}
+
 /// Memoized message-HTML parsing, keyed by id and validated against the
 /// HTML itself: edits and `rendering_only` re-renders (link previews,
 /// which leave the edit timestamp alone) re-parse exactly one message.

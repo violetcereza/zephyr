@@ -56,7 +56,7 @@ struct EmojiPickerView: View {
                         } label: {
                             Group {
                                 if let character = entry.character {
-                                    Text(character).font(.system(size: Self.glyphSize))
+                                    Text(character).font(.zulipEmoji(size: Self.glyphSize))
                                 } else if let src = entry.realmSrc,
                                           let image = EmojiImageLoader.shared.image(
                                             src: src, connection: store.connection) {

@@ -170,7 +170,7 @@ struct ReactionsRow: View {
     private func emojiView(_ reaction: Reaction) -> some View {
         if reaction.reactionType == "unicode_emoji",
            let character = emojiCharacter(fromCodes: reaction.emojiCode) {
-            Text(character)
+            Text(character).font(.zulipEmoji(size: 16))
         } else if let src = store.realmEmoji[reaction.emojiCode]?.sourceUrl,
                   let image = EmojiImageLoader.shared.image(src: src, connection: store.connection) {
             Image(platform: image)

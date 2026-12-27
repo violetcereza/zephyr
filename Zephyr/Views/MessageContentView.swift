@@ -40,6 +40,7 @@ struct BlockNodeView: View {
     let block: BlockNode
     let connection: ApiConnection
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.zulipEmojiFont) private var emojiFont
     @Environment(\.mentionReader) private var mentionReader
 
     var body: some View {
@@ -57,8 +58,9 @@ struct BlockNodeView: View {
                 }
             }
         case .heading(let level, let inlines):
-            inlineText(inlines)
-                .font(.system(size: CGFloat(20 - min(level, 4) * 2), weight: .bold))
+            let size = CGFloat(20 - min(level, 4) * 2)
+            inlineText(inlines, headingSize: size)
+                .font(.system(size: size, weight: .bold))
                 .fixedSize(horizontal: false, vertical: true)
         case .codeBlock(let language, let spans):
             CodeBlockView(label: language, spans: spans)
@@ -115,9 +117,10 @@ struct BlockNodeView: View {
         }
     }
 
-    private func inlineText(_ inlines: [InlineNode]) -> Text {
+    private func inlineText(_ inlines: [InlineNode], headingSize: CGFloat? = nil) -> Text {
         InlineRenderer.text(
-            inlines, connection: connection, colorScheme: colorScheme, reader: mentionReader)
+            inlines, connection: connection, colorScheme: colorScheme, reader: mentionReader,
+            emojiFont: headingSize.map { .zulipEmoji(size: $0) } ?? emojiFont)
     }
 
     /// Multiline body text must insist on its ideal height: in the feed's
@@ -301,6 +304,7 @@ private struct MessageTableView: View {
     let table: TableNode
     let connection: ApiConnection
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.zulipEmojiFont) private var emojiFont
     @Environment(\.mentionReader) private var mentionReader
 
     private func alignment(_ column: Int) -> HorizontalAlignment {
@@ -318,7 +322,7 @@ private struct MessageTableView: View {
                     ForEach(table.headerCells.indices, id: \.self) { column in
                         InlineRenderer.text(
                             table.headerCells[column], connection: connection,
-                            colorScheme: colorScheme, reader: mentionReader)
+                            colorScheme: colorScheme, reader: mentionReader, emojiFont: emojiFont)
                             .bold()
                             .gridColumnAlignment(alignment(column))
                     }
@@ -329,7 +333,7 @@ private struct MessageTableView: View {
                         ForEach(table.rows[rowIndex].indices, id: \.self) { column in
                             InlineRenderer.text(
                                 table.rows[rowIndex][column], connection: connection,
-                                colorScheme: colorScheme, reader: mentionReader)
+                                colorScheme: colorScheme, reader: mentionReader, emojiFont: emojiFont)
                         }
                     }
                 }
@@ -743,6 +747,7 @@ private struct SpoilerView: View {
     let connection: ApiConnection
     @State private var revealed = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.zulipEmojiFont) private var emojiFont
     @Environment(\.mentionReader) private var mentionReader
 
     var body: some View {
@@ -758,7 +763,7 @@ private struct SpoilerView: View {
                     } else {
                         InlineRenderer.text(
                             header, connection: connection, colorScheme: colorScheme,
-                            reader: mentionReader)
+                            reader: mentionReader, emojiFont: emojiFont)
                     }
                 }
             }
@@ -1002,6 +1007,7 @@ enum ContentDiagnostics {
 /// links, mention tinting).
 enum InlineRenderer {
     private struct Style {
+        let emojiFont: Font
         var intents: InlinePresentationIntent = []
         var link: URL?
         var isMention = false
@@ -1013,11 +1019,11 @@ enum InlineRenderer {
 
     static func text(
         _ inlines: [InlineNode], connection: ApiConnection, colorScheme: ColorScheme,
-        reader: MentionReader? = nil
+        reader: MentionReader? = nil, emojiFont: Font
     ) -> Text {
         let builder = Builder(
             connection: connection, mathColor: mathColor(for: colorScheme), reader: reader)
-        append(inlines, style: Style(), into: builder)
+        append(inlines, style: Style(emojiFont: emojiFont), into: builder)
         return builder.finish()
     }
 
@@ -1132,7 +1138,9 @@ enum InlineRenderer {
                 nested.isOwnMention = builder.reader.map(mention.addresses) ?? false
                 builder += styled(mention.text, nested)
             case .emoji(.unicode(let character, _)):
-                builder += styled(character, style)
+                var emoji = styled(character, style)
+                emoji.font = style.emojiFont
+                builder += emoji
             case .emoji(.realm(let src, let name)):
                 builder.appendEmojiImage(src: src, fallback: styled(":\(name):", style))
             case .inlineMath(let tex):
