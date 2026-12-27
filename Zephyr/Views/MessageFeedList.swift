@@ -571,16 +571,17 @@ struct MessageFeedList: View {
     func feedRow(_ item: Item) -> some View {
         switch item {
         case .daySeparator(let label):
-            // Web-style: a rule from the left edge up to the date, date on
-            // the right in small caps.
             HStack(spacing: 8) {
-                Rectangle()
-                    .fill(.quaternary)
-                    .frame(height: 1)
+                if messageAppearance == .forum {
+                    Rectangle()
+                        .fill(.quaternary)
+                        .frame(height: 1)
+                }
                 Text(label)
                     .font(.body.weight(.semibold).smallCaps())
                     .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
         case .unreadMarker:
             HStack(spacing: 8) {

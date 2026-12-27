@@ -171,6 +171,14 @@ struct MessageRow: View {
     private var outgoing: Bool { message.senderId == store.selfUserId }
 
     private var bubbleColor: Color {
+        guard keys.selectedMediaId == nil, isKeySelected || isMultiSelected else {
+            return baseBubbleColor
+        }
+        // Primary darkens the bubble in light mode and lightens it in dark mode.
+        return baseBubbleColor.mix(with: .primary, by: isKeySelected ? 0.16 : 0.10)
+    }
+
+    private var baseBubbleColor: Color {
         if outgoing { return Color(red: 0.05, green: 0.32, blue: 0.78) }
         #if os(macOS)
         return Color(nsColor: .controlBackgroundColor)
@@ -179,13 +187,15 @@ struct MessageRow: View {
         #endif
     }
 
+    private static let chatAvatarSize: CGFloat = 32
+
     private var chatRow: some View {
         HStack(alignment: .bottom, spacing: 12) {
             if !outgoing {
                 if joinsNext {
-                    Color.clear.frame(width: 32, height: 1)
+                    Color.clear.frame(width: Self.chatAvatarSize, height: 1)
                 } else {
-                    AvatarView(store: store, userId: message.senderId, size: 32)
+                    AvatarView(store: store, userId: message.senderId, size: Self.chatAvatarSize)
                 }
             }
             VStack(alignment: outgoing ? .trailing : .leading, spacing: 3) {
@@ -242,14 +252,12 @@ struct MessageRow: View {
             isLinkTarget
                 ? Color.yellow.opacity(0.22)
                 : mentionsReader ? Color.accentColor.opacity(0.07) : .clear,
-            in: RoundedRectangle(cornerRadius: 6))
-        // Selection reads as a system-highlight outline, not a fill; the
-        // anchor gets the full ring, extended members a lighter one.
+            in: RoundedRectangle(cornerRadius: appearance == .chat ? Self.chatAvatarSize / 2 : 6))
         // While an attachment inside the message is selected, only its
         // accent ring shows — the message stays the keyboard context
         // (reply/star/j/k) without reading as a second selection.
         .overlay {
-            if keys.selectedMediaId == nil {
+            if appearance == .forum, keys.selectedMediaId == nil {
                 if isKeySelected {
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(Self.selectionColor, lineWidth: 2)
