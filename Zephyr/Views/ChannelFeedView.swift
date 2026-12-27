@@ -62,7 +62,9 @@ struct ChannelFeedView: View {
         .serverTitled(store.channelName(streamId), store: store)
         .subtitled { unreadSubtitle(store.unreads.unreadCount(inChannel: streamId)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ComposeBar(store: store, mode: .channel(streamId: streamId))
+            ComposeBar(
+                store: store, mode: .channel(streamId: streamId),
+                channelModel: model, scrollMemory: scrollMemory)
         }
         // Store-keyed: re-binds when the store instance is replaced
         // (warm-launch swap, queue rebuild).
