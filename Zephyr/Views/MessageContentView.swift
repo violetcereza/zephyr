@@ -20,6 +20,7 @@ struct MessageContentView: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(content.blocks.keyedByContent()) { keyed in
                 BlockNodeView(block: keyed.value, connection: connection)
+                    .environment(\.readerBlock, keyed.index)
             }
         }
         // Message text is selectable/copyable (propagates to every Text in
@@ -290,7 +291,8 @@ private struct ImageGalleryView: View {
             alignment: .leading, spacing: 6
         ) {
             ForEach(images.keyedByContent()) { keyed in
-                MessageImageView(node: keyed.value, connection: connection, compact: true)
+                MessageImageView(node: keyed.value, connection: connection, compact: true,
+                                 slot: keyed.index, gallery: images)
             }
         }
     }
@@ -629,33 +631,13 @@ func mediaDragProvider(path: String, connection: ApiConnection) -> NSItemProvide
     return provider
 }
 
-/// Feed-wide Quick Look: one preview session per transcript, holding every
-/// nearby image so the panel's arrow keys navigate between them.
+/// Feed-owned presentation state, independent of recycled message rows.
 @MainActor
 @Observable
 final class FeedQuickLook {
     var items: [URL] = []
     var selection: URL?
-    /// Supplied by the feed: all image nodes in transcript order.
-    @ObservationIgnored var orderedNodes: () -> [ImageNode] = { [] }
-
-    /// Downloads the focused image plus up to 20 neighbors on each side,
-    /// then presents with the panel focused on the requested image.
-    func present(_ node: ImageNode, connection: ApiConnection) async {
-        let all = orderedNodes()
-        let focusIndex = all.firstIndex {
-            $0.src == node.src && $0.originalSrc == node.originalSrc
-        }
-        let window: [ImageNode]
-        if let focusIndex {
-            window = Array(all[max(0, focusIndex - 20)...min(all.count - 1, focusIndex + 20)])
-        } else {
-            window = [node]
-        }
-        let paths = window.map { $0.originalSrc ?? $0.src }
-        let focusPathIndex = paths.firstIndex(of: node.originalSrc ?? node.src) ?? 0
-        await present(paths: paths, focusIndex: focusPathIndex, connection: connection)
-    }
+    var request: ReaderRequest?
 
     /// Downloads and presents an explicit attachment set (one message's),
     /// panel focused at `focusIndex`.
@@ -778,11 +760,8 @@ private struct SpoilerView: View {
     }
 }
 
-/// An inline image: thumbnail loaded with the connection's auth header.
-/// Single click selects (accent ring); Space quick-looks the full-size
-/// original; double-click opens it in the default viewer (Preview).
 /// Multi-frame image (GIF, animated WebP/PNG) decoded for native playback.
-struct AnimatedFrames {
+nonisolated struct AnimatedFrames: Sendable {
     let images: [CGImage]
     let delays: [Double]
     let totalDuration: Double
@@ -793,6 +772,7 @@ struct AnimatedFrames {
         var images: [CGImage] = []
         var delays: [Double] = []
         for index in 0..<CGImageSourceGetCount(source) {
+            guard !Task.isCancelled else { return nil }
             guard let cgImage = CGImageSourceCreateImageAtIndex(source, index, nil)
             else { continue }
             images.append(cgImage)
@@ -864,8 +844,12 @@ private struct MessageImageView: View {
     @Environment(KeyboardRouter.self) private var keys: KeyboardRouter?
     @State private var image: PlatformImage?
     @State private var animation: AnimatedFrames?
-    @State private var localFileURL: URL?
-    @State private var quickLookURL: URL?
+    var slot = 0
+    var gallery: [ImageNode] = []
+    @Environment(\.readerMessage) private var message
+    @Environment(\.readerBlock) private var block
+    @State private var standalone: ReaderRequest?
+    @Namespace private var transition
 
     private var mediaId: String { MessageAttachment.image(node).mediaId }
 
@@ -917,16 +901,27 @@ private struct MessageImageView: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(
                     selectionRing ?? .clear, lineWidth: selectionRing != nil ? 3 : 0))
-        .onTapGesture(count: 2) { openInDefaultViewer() }
-        // Simultaneous: fires on the first click immediately — a plain tap
-        // gesture would wait out the double-click window.
-        .simultaneousGesture(TapGesture().onEnded {
-            keys?.selectMedia(mediaId) { quickLook() }
-        })
-        .quickLookPreview($quickLookURL)
+        .onTapGesture {
+            keys?.selectMedia(mediaId) { openReader() }
+            #if os(macOS)
+            if let flags = NSApp.currentEvent?.modifierFlags,
+               !flags.intersection([.command, .shift]).isEmpty { return }
+            #endif
+            openReader()
+        }
+        .accessibilityAddTraits(.isButton)
+        #if os(iOS)
+        .matchedTransitionSource(id: mediaId, in: transition)
+        #endif
+        .readerCover($standalone) { request in
+            let items = gallery.enumerated().map { index, image in
+                ReaderItem(message: message, block: block, slot: index, node: image)
+            }
+            MediaReader(request: request, items: items, connection: connection)
+        }
         .task(id: node.src) { await load() }
         .accessibilityLabel(node.alt ?? "Image")
-        .help("Click to select, Space for Quick Look, double-click to open")
+        .help("Open image")
         // Drag out: the receiver gets the original file, real name intact.
         .onDrag { mediaDragProvider(path: node.originalSrc ?? node.src, connection: connection) }
     }
@@ -952,34 +947,14 @@ private struct MessageImageView: View {
         }
     }
 
-    private func openInDefaultViewer() {
-        Task {
-            if let url = await downloadOriginal(), !Platform.openFile(url) {
-                quickLookURL = url
-            }
-        }
-    }
-
-    private func quickLook() {
-        // Feed-provided session: the panel gets neighbors too, so its
-        // arrow keys move between the view's images.
+    private func openReader() {
+        let item = ReaderItem(message: message, block: block, slot: slot, node: node)
+        let request = ReaderRequest(item: item, thumbnail: image, source: transition)
         if let feedQuickLook {
-            Task { await feedQuickLook.present(node, connection: connection) }
-            return
+            feedQuickLook.request = request
+        } else {
+            standalone = request
         }
-        Task {
-            quickLookURL = await downloadOriginal()
-        }
-    }
-
-    private func downloadOriginal() async -> URL? {
-        if let localFileURL {
-            return localFileURL
-        }
-        let url = await downloadMediaFile(
-            path: node.originalSrc ?? node.src, connection: connection)
-        localFileURL = url
-        return url
     }
 }
 

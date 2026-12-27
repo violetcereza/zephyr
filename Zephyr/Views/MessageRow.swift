@@ -120,6 +120,7 @@ struct MessageRow: View {
         } else {
             MessageContentView(
                 content: content, connection: store.connection)
+                .environment(\.readerMessage, ReaderMessage(message))
                 .environment(\.mentionReader, store.mentionReader(for: message))
                 // Same menu over the text: selectable Text otherwise
                 // substitutes the system edit menu on right-click,
