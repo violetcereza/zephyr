@@ -7,6 +7,9 @@ struct ServerMenu: View {
     let store: PerAccountStore
     @Binding var selectedAccount: Account.ID?
 
+    var height: CGFloat = 20
+    var maxWidth: CGFloat?
+
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
 
@@ -52,10 +55,18 @@ struct ServerMenu: View {
                 Task { await model.signOut(accountId: store.accountId) }
             }
         } label: {
-            Text(store.realmName
-                ?? store.connection.realmURL.host() ?? "Server")
-                .font(.callout.weight(.medium))
+            HStack(spacing: 6) {
+                RealmLogoView(
+                    store: store, height: height,
+                    maxWidth: maxWidth.map { $0 - height - 6 })
+                AvatarView(store: store, userId: store.selfUserId, size: height)
+            }
+            .id(store.accountId)
+            .contentShape(Rectangle())
         }
+        .menuIndicator(.hidden)
+        .accessibilityLabel("Servers and accounts")
+        .accessibilityValue(Text(store.realmName ?? store.connection.realmURL.host() ?? "Server"))
         .help("Servers and accounts (⌘1–⌘9 switch this window)")
         .sheet(isPresented: $showSettings) {
             SettingsView()
