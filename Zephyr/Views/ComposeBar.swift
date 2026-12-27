@@ -19,6 +19,8 @@ final class DraftStore {
         var text: String
         var updatedAt: Date
         var serverId: Int?
+        /// Local topic edit, including an explicit switch to general chat.
+        var topicOverride: String?
     }
 
     static let shared = DraftStore()
@@ -127,9 +129,12 @@ final class DraftStore {
         byAccount[account] ?? [:]
     }
 
-    func setDraft(_ text: String, for destination: SendDestination, account: UUID) {
+    func setDraft(_ text: String, for destination: SendDestination, account: UUID, topicOverride: String? = nil) {
         var entry = byAccount[account]?[destination] ?? Entry(text: "", updatedAt: .now)
-        guard entry.text != text else { return }
+        let overrideTopic = text.isEmpty ? nil : topicOverride
+        let textChanged = entry.text != text
+        guard textChanged || entry.topicOverride != overrideTopic else { return }
+        entry.topicOverride = overrideTopic
         entry.text = text
         entry.updatedAt = .now
         if text.isEmpty && entry.serverId == nil {
@@ -140,7 +145,7 @@ final class DraftStore {
             byAccount[account, default: [:]][destination] = entry
         }
         persist()
-        onLocalChange?(account, destination, text)
+        if textChanged { onLocalChange?(account, destination, text) }
     }
 
     // MARK: Sync-engine mutations (no local-change notification)
@@ -235,8 +240,8 @@ private enum ComposeSuggestion: Identifiable {
 }
 
 /// The Messages-style compose bar with @/#/:-autocomplete and typing
-/// notifications. Fixed mode composes into a known conversation; channel
-/// mode adds a topic field.
+/// notifications. Fixed mode supplies the initial conversation; channel
+/// mode follows the latest topic until the user chooses one.
 struct ComposeBar: View {
     enum Mode {
         case fixed(SendDestination, placeholder: String)
@@ -252,9 +257,13 @@ struct ComposeBar: View {
 
     let store: PerAccountStore
     let mode: Mode
+    var channelModel: MessageListModel?
+    var scrollMemory: FeedScrollMemory?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var text = ""
     @State private var topicFieldFocused = false
+    @State private var topicHeight = ComposeTopicHeight.defaultValue
     @State private var photoPickerItems: [PhotosPickerItem] = []
     @State private var showFileImporter = false
     @State private var showPhotosPicker = false
@@ -271,11 +280,12 @@ struct ComposeBar: View {
     private var returnSends: Bool {
         model.returnSendsServer?.serverEnterSends ?? returnSendsPreference
     }
-    @State private var topicText = ""
-    @State private var topicPrefill = ""
-    /// A reply chose the topic: it stays put as new messages arrive,
-    /// until the draft sends or the field is cleared.
-    @State private var topicPinnedByReply = false
+    /// nil follows the timeline; an explicit empty string means general chat.
+    @State private var selectedTopic: String?
+    private var topicText: String {
+        get { selectedTopic ?? bottomTopic ?? "" }
+        nonmutating set { selectedTopic = newValue }
+    }
     /// Why the topic field just took focus (a send with no topic); cleared
     /// as the user types one or leaves.
     @State private var topicNotice: String?
@@ -323,31 +333,27 @@ struct ComposeBar: View {
     @State private var previewTask: Task<Void, Never>?
 
     private var destination: SendDestination? {
-        switch mode {
-        case .fixed(let destination, _):
-            return destination
-        case .channel(let streamId):
+        if let streamId = currentStreamId {
             return store.topicsPolicy(streamId: streamId)
                 .composeDestination(streamId: streamId, typedTopic: topicText)
         }
+        if case .fixed(let dm, _) = mode { return dm }
+        return nil
     }
 
-    /// Channel mode: whether the channel takes named topics at all — a
-    /// general-chat-only channel has no topic field.
     private var showsTopicField: Bool {
-        guard case .channel(let streamId) = mode else { return false }
+        guard let streamId = currentStreamId else { return false }
         return store.topicsPolicy(streamId: streamId).allowsNamedTopics
     }
 
     private var placeholder: String {
         switch mode {
-        case .fixed(_, let placeholder):
+        case .fixed(.dm, let placeholder):
             return "Message \(placeholder)"
-        case .channel(let streamId):
-            if destination == .topic(streamId: streamId, topic: "") {
-                return "Message #\(store.channelName(streamId))"
-            }
-            return "Message this topic"
+        case .channel(let streamId), .fixed(.topic(let streamId, _), _):
+            let topic = topicText.trimmingCharacters(in: .whitespaces)
+            let fallback = store.topicsPolicy(streamId: streamId).allowsEmptyTopic ? "general chat" : "Topic"
+            return "Message #\(store.channelName(streamId)) > \(topic.isEmpty ? fallback : topic)"
         }
     }
 
@@ -380,10 +386,17 @@ struct ComposeBar: View {
     private nonisolated static let sendIconSize: CGFloat = 30
     #endif
 
-    /// Compact rows center the + on the field's midline; the expanded
-    /// editor bottom-aligns so the + stays at the bar's foot.
-    private var rowAlignment: VerticalAlignment {
-        expanded ? .bottom : .center
+    private var composing: Bool {
+        messageFocused || topicFieldFocused || !text.isEmpty || topicNotice != nil
+    }
+
+    private var bottomTopic: String? {
+        guard let messages = channelModel?.messages else { return nil }
+        if let id = scrollMemory?.bottomVisibleID,
+           let message = messages.last(where: { $0.id == id }) {
+            return message.subject
+        }
+        return messages.last?.subject
     }
 
     var body: some View {
@@ -416,7 +429,7 @@ struct ComposeBar: View {
                     Spacer(minLength: 0)
                 }
             }
-            HStack(alignment: rowAlignment, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
                 #if os(macOS)
                 if expanded {
                     macExpandedColumn
@@ -426,36 +439,53 @@ struct ComposeBar: View {
                 #else
                 plusMenu
                 #endif
-                VStack(alignment: .leading, spacing: 6) {
-                    if case .channel(let streamId) = mode, showsTopicField {
-                        TopicAutocompleteField(
-                            store: store, streamId: streamId, topic: $topicText,
-                            // An empty field sends to general chat here.
-                            prompt: store.topicsPolicy(streamId: streamId).allowsEmptyTopic
-                                ? "general chat" : "Topic",
-                            plainStyle: true, dropUp: true,
-                            onCommit: { messageFocused = true },
-                            onFocusChange: { focused in
-                                topicFieldFocused = focused
-                                if !focused { topicNotice = nil }
-                                updateComposeInputFocus()
-                            },
-                            notice: topicNotice,
-                            focusRequest: topicFocusRequest,
-                            onTabOut: { _ in messageFocused = true })
-                            .frame(maxWidth: 260)
-                            .onChange(of: topicText) {
-                                topicNotice = nil
-                                if topicText.isEmpty { topicPinnedByReply = false }
-                                if !text.isEmpty { scheduleDraftSave() }
+                VStack(alignment: .leading, spacing: 0) {
+                    Group {
+                        if let streamId = currentStreamId, showsTopicField {
+                            TopicAutocompleteField(
+                                store: store, streamId: streamId, topic: Binding(get: { topicText }, set: { topicText = $0 }),
+                                // An empty field sends to general chat here.
+                                prompt: store.topicsPolicy(streamId: streamId).allowsEmptyTopic
+                                    ? "general chat" : "Topic",
+                                composePillVisible: composing, dropUp: true,
+                                onCommit: { messageFocused = true },
+                                onFocusChange: { focused in
+                                    topicFieldFocused = focused
+                                    if !focused { topicNotice = nil }
+                                    updateComposeInputFocus()
+                                },
+                                notice: topicNotice,
+                                focusRequest: topicFocusRequest,
+                                onTabOut: { _ in messageFocused = true })
+                                .onChange(of: topicText) {
+                                    topicNotice = nil
+                                    if !text.isEmpty { scheduleDraftSave() }
+                                }
+                        } else if case .topic(let streamId, let topic) = destination {
+                            ComposeTopicPill(visible: composing) {
+                                Text(store.topicLabel(streamId: streamId, topic: topic) ?? "general chat")
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .onTapGesture { messageFocused = true }
+                        }
                     }
+                    // Keep the field mounted so Tab can transfer focus without
+                    // tearing down the editor between the two focus updates.
+                    .allowsHitTesting(composing)
+                    .accessibilityHidden(!composing)
                     if expanded {
                         expandedEditor
                     } else {
                         compactField
                     }
                 }
+                .concentricComposeGlass(minimumRadius: currentStreamId == nil ? 17 : 22)
+                // Trade empty space for the pill inside the glass. The feed's
+                // safe-area inset stays constant throughout the reveal.
+                .padding(.top, currentStreamId != nil && !composing ? topicHeight : 0)
+                .onPreferenceChange(ComposeTopicHeight.self) { topicHeight = $0 }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: composing)
             }
         }
         .padding(.horizontal, 12)
@@ -490,14 +520,17 @@ struct ComposeBar: View {
         .onAppear {
             switch mode {
             case .fixed(let destination, _):
-                text = DraftStore.shared.draft(for: destination, account: store.accountId)
+                let draft = DraftStore.shared.entries(account: store.accountId)[destination]
+                text = draft?.text ?? ""
+                if case .topic(_, let topic) = destination {
+                    topicText = draft?.topicOverride ?? topic
+                }
             case .channel(let streamId):
                 if let saved = DraftStore.shared.channelDraft(
                     streamId: streamId, account: store.accountId) {
                     text = saved.text
                     // Taken as the user's choice: not a prefill to follow.
                     topicText = saved.topic
-                    topicPrefill = ""
                 }
             }
             // The keyboard router's r / c shortcuts focus this compose box;
@@ -507,14 +540,12 @@ struct ComposeBar: View {
             // message's topic.
             let focus = $messageFocused
             var setTopic: ((String) -> Void)?
-            if case .channel(let streamId) = mode {
+            if let streamId = currentStreamId {
                 let store = store
                 setTopic = { topic in
                     // A general-chat-only channel has no topic to steer.
                     guard store.topicsPolicy(streamId: streamId).allowsNamedTopics else { return }
                     topicText = topic
-                    topicPrefill = topic
-                    topicPinnedByReply = true
                 }
             }
             keys.registerCompose(
@@ -539,10 +570,19 @@ struct ComposeBar: View {
                 appendToDraft(snippet)
             }
             consumeShareSeed()
-            syncTopicPrefill()
         }
-        .onChange(of: keys.activeFeed?.messages.last?.id) {
-            syncTopicPrefill()
+        .onChange(of: bottomTopic) { _, topic in
+            // Focus can precede the first page of a cold channel.
+            if composing, selectedTopic == nil { selectedTopic = topic }
+        }
+        .onChange(of: composing) {
+            if composing {
+                if selectedTopic == nil { selectedTopic = bottomTopic }
+            } else if case .fixed(.topic(_, let topic), _) = mode {
+                selectedTopic = topic
+            } else {
+                selectedTopic = nil
+            }
         }
         .onDisappear {
             DraftStore.shared.flushSave(owner: uploadOwnerId)
@@ -560,6 +600,9 @@ struct ComposeBar: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("\(uploadFailures.joined(separator: ", ")) failed to upload.")
+        }
+        .onChange(of: destination) { previous, _ in
+            if let previous { store.typingStopped(in: previous) }
         }
         .onChange(of: messageFocused) { _, focused in
             if !focused {
@@ -650,7 +693,6 @@ struct ComposeBar: View {
             .lineLimit(1...10)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .concentricComposeGlass(minimumRadius: 17)
             #if !os(macOS)
             .submitLabel(.send)
             #endif
@@ -925,7 +967,6 @@ struct ComposeBar: View {
             }
         }
         .frame(height: editorHeight)
-        .concentricComposeGlass(minimumRadius: 17)
         // macOS's send lives in the expanded icon column instead.
         #if !os(macOS)
         .overlay(alignment: .bottomTrailing) {
@@ -1313,7 +1354,7 @@ struct ComposeBar: View {
         guard press.isPlainTab else { return .ignored }
         let backward = press.modifiers.contains(.shift)
         if !backward, acceptSelection() == .handled { return .handled }
-        guard case .channel = mode, backward || !longForm else { return .ignored }
+        guard showsTopicField, backward || !longForm else { return .ignored }
         suggestions = []
         topicFocusRequest += 1
         return .handled
@@ -1502,18 +1543,6 @@ struct ComposeBar: View {
         messageFocused = true
     }
 
-    /// Channel mode: the topic field follows the conversation shown at
-    /// the bottom of the feed — only while the draft is empty and the
-    /// topic is neither the user's own nor a reply's.
-    private func syncTopicPrefill() {
-        guard showsTopicField, text.isEmpty, !topicPinnedByReply else { return }
-        guard let last = keys.activeFeed?.messages.last else { return }
-        if topicText.isEmpty || topicText == topicPrefill {
-            topicText = last.subject
-            topicPrefill = last.subject
-        }
-    }
-
     // MARK: Send
 
     private func updateComposeInputFocus() {
@@ -1530,8 +1559,13 @@ struct ComposeBar: View {
         let drafts = DraftStore.shared
         switch mode {
         case .fixed(let destination, _):
+            // Keep the draft with its source view, not another topic's draft.
+            var topicOverride: String?
+            if case .topic(_, let original) = destination, topicText != original {
+                topicOverride = topicText
+            }
             drafts.scheduleSave(owner: uploadOwnerId) {
-                drafts.setDraft(text, for: destination, account: account)
+                drafts.setDraft(text, for: destination, account: account, topicOverride: topicOverride)
             }
         case .channel(let streamId):
             let draft = DraftStore.ChannelDraft(
@@ -1544,7 +1578,7 @@ struct ComposeBar: View {
 
     private func send() {
         guard suggestions.isEmpty else { return }
-        if case .channel = mode, destination == nil,
+        if showsTopicField, destination == nil,
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // No topic yet: the cursor goes to the topic field, which says
             // why, rather than Return just dropping focus.
@@ -1570,12 +1604,12 @@ struct ComposeBar: View {
         DraftStore.shared.cancelSave(owner: uploadOwnerId)
         text = ""
         switch mode {
-        case .fixed:
-            DraftStore.shared.setDraft("", for: destination, account: store.accountId)
+        case .fixed(let source, _):
+            DraftStore.shared.setDraft("", for: source, account: store.accountId)
+            if case .topic(_, let topic) = source { topicText = topic }
         case .channel(let streamId):
             DraftStore.shared.setChannelDraft(nil, streamId: streamId, account: store.accountId)
-            // The next message's topic follows the feed again.
-            topicPinnedByReply = false
+            selectedTopic = bottomTopic
         }
         // Keep composing: submit otherwise resigns focus (dropping the
         // keyboard on iOS) after every message.

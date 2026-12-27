@@ -13,8 +13,8 @@ struct TopicAutocompleteField: View {
     let streamId: Int?
     @Binding var topic: String
     var prompt = "Topic"
-    /// ComposeBar's capsule look; sheets use .roundedBorder.
-    var plainStyle = false
+    /// nil uses the standard sheet field.
+    var composePillVisible: Bool?
     /// In-layout card above the field (the compose bar grows upward — an
     /// overlay floated over neighboring rows) vs. an overlay dropping
     /// below the field (sheets, where growth would jump the layout).
@@ -126,14 +126,13 @@ struct TopicAutocompleteField: View {
 
     @ViewBuilder
     private var styledField: some View {
-        if plainStyle {
-            // One container only: the compose bar's glass pill IS the
-            // field chrome (no outer wrapper).
-            field
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .composeGlass(in: RoundedRectangle(cornerRadius: 17))
+        if let composePillVisible {
+            ComposeTopicPill(visible: composePillVisible, showsPencil: !focused) {
+                field
+                    .textFieldStyle(.plain)
+                    .accessibilityLabel("Topic")
+            }
+            .onTapGesture { focused = true }
         } else {
             field
                 .textFieldStyle(.roundedBorder)
@@ -292,5 +291,52 @@ extension KeyPress {
     var isPlainTab: Bool {
         (key == .tab || key.character == "\u{19}")
             && modifiers.subtracting([.shift, .capsLock]).isEmpty
+    }
+}
+
+struct ComposeTopicHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 36 + 6
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Full-width banner inset into the message composer.
+struct ComposeTopicPill<Content: View>: View {
+    let visible: Bool
+    var showsPencil = false
+    @ViewBuilder let content: () -> Content
+    @State private var naturalHeight: CGFloat = 36
+
+    var body: some View {
+        HStack(spacing: 8) {
+            content()
+            if showsPencil {
+                Image(systemName: "pencil")
+                    .font(.body)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 4)
+        .frame(minHeight: 36)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { naturalHeight = $0 }
+        .frame(height: visible ? naturalHeight : 0)
+        .clipped()
+        .background(.background, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(
+                LinearGradient(
+                    colors: [.gray.opacity(0.5), .gray.opacity(0.2)],
+                    startPoint: .center, endPoint: .trailing),
+                lineWidth: 1)
+        }
+        .contentShape(Capsule())
+        .padding(.horizontal, 6)
+        .padding(.top, visible ? 6 : 0)
+        .preference(key: ComposeTopicHeight.self, value: naturalHeight + 6)
     }
 }

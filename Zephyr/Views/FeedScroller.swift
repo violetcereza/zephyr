@@ -537,6 +537,9 @@ final class FeedScroller {
         guard attached, rowsOnScreen else { return }
         landed = true
         guard let memory else { return }
+        let bottom = rows.lazy.filter { $0.value.minY < height && $0.value.maxY > 0 }
+            .max { $0.value.maxY < $1.value.maxY }?.key
+        if memory.bottomVisibleID != bottom { memory.bottomVisibleID = bottom }
         if near {
             memory.position = .bottom(newestId: newestRow())
         } else if let row = FeedViewport.readingPosition(rows: rows, height: height) {

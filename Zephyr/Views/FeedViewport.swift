@@ -124,6 +124,9 @@ enum FeedScrollPosition {
 /// state — frames change per frame and must not re-render the feed),
 /// parked in `FeedWarmCache` beside the model it describes.
 @MainActor
+@Observable
 final class FeedScrollMemory {
-    var position: FeedScrollPosition?
+    @ObservationIgnored var position: FeedScrollPosition?
+    /// Only the bottom row identity, not per-frame geometry, drives compose.
+    var bottomVisibleID: Int?
 }
