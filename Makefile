@@ -1,13 +1,15 @@
 # Builds everything Zephyr is: the ZulipKit packages and their tests, and
 # the Mac, iOS, visionOS and tvOS apps.
 #
-#   make            test + every platform build (mac ios tv vision)
+#   make            test + every platform build (mac-build ios-build tv vision)
 #   make test       ZulipKit package tests (model, API, content, math)
-#   make mac        debug app        (make mac-release for optimised)
-#   make ios        simulator build  (make ios-device for a signed device build)
+#   make mac        build and launch the Mac app
+#   make mac-build  build the Mac app without launching
+#   make mac-release  build the optimized Mac app without launching
+#   make ios-sim    build and launch on a simulator (optional SIM=UDID)
+#   make ios-device build and launch on a connected device (optional DEVICE=UDID)
 #   make tv         tvOS monitor app (simulator)
 #   make vision     visionOS build (simulator)
-#   make run        build and launch the Mac app
 #   make perf       run the Mac app in the foreground with perf logging
 #   make scroll-check   drive the feed's scroll controller in a small window
 #   make screenshots  every screenshot readme.md shows, light and dark, into
@@ -15,9 +17,9 @@
 #                   take the screen for a few seconds)
 #   make clean
 
-.PHONY: all test mac mac-release ios ios-device tv vision run perf scroll-check screenshots clean preclean
+.PHONY: all test mac mac-build mac-release ios-build ios-sim ios-device tv vision perf scroll-check screenshots clean preclean
 
-all: test mac ios tv vision
+all: test mac-build ios-build tv vision
 
 test:
 	swift test --package-path Packages/ZulipKit
@@ -38,9 +40,9 @@ preclean:
 
 # Exactly what Xcode's own Build does — same scheme, same default
 # DerivedData — so a make build and a ⌘B are the same build.
-mac: preclean
+mac-build: preclean
 	xcodebuild -project Zephyr.xcodeproj -scheme Zephyr \
-	  -destination "platform=macOS" -quiet build
+	  -destination "platform=macOS" $(MAC_SIGNING_FLAGS) -quiet build
 	@echo "==> Built for macOS"
 
 mac-release: preclean
@@ -48,7 +50,7 @@ mac-release: preclean
 	  -destination "platform=macOS" -configuration Release -quiet build
 	@echo "==> Built for macOS (Release)"
 
-ios: preclean
+ios-build: preclean
 	xcodebuild -project Zephyr.xcodeproj -scheme Zephyr \
 	  -destination "generic/platform=iOS Simulator" -quiet build
 	@echo "==> Built for iOS Simulator"
@@ -63,20 +65,22 @@ vision: preclean
 	  -destination "generic/platform=visionOS Simulator" -quiet build
 	@echo "==> Built for visionOS Simulator"
 
-ios-device: preclean
-	xcodebuild -project Zephyr.xcodeproj -scheme Zephyr \
-	  -destination "generic/platform=iOS" -allowProvisioningUpdates -quiet build
-	@echo "==> Built for iOS device"
+ios-sim: preclean
+	python3 Scripts/run-ios.py simulator "$(SIM)"
 
-run: mac
-	@open "$$(xcodebuild -project Zephyr.xcodeproj -scheme Zephyr \
+ios-device: preclean
+	python3 Scripts/run-ios.py device "$(DEVICE)"
+
+mac: MAC_SIGNING_FLAGS = -allowProvisioningUpdates
+mac: mac-build
+	@open -n "$$(xcodebuild -project Zephyr.xcodeproj -scheme Zephyr \
 	  -destination 'platform=macOS' -showBuildSettings build 2>/dev/null \
 	  | awk -F' = ' '/ BUILT_PRODUCTS_DIR/{print $$2; exit}')/Zephyr.app"
 
 # Performance probes: runs the app in the foreground with -perfLog YES
 # (the sandbox container blocks `defaults write` from outside, and `open`
 # would swallow stdout — the probes print there). Ctrl-C quits.
-perf: mac
+perf: mac-build
 	@"$$(xcodebuild -project Zephyr.xcodeproj -scheme Zephyr \
 	  -destination 'platform=macOS' -showBuildSettings build 2>/dev/null \
 	  | awk -F' = ' '/ BUILT_PRODUCTS_DIR/{print $$2; exit}')/Zephyr.app/Contents/MacOS/Zephyr" -perfLog YES
