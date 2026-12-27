@@ -139,18 +139,24 @@ enum MediaFileCache {
 }
 
 /// Downloads an attachment into `MediaFileCache`, or finds it there.
-func downloadMediaFile(path: String, connection: ApiConnection) async -> URL? {
+func downloadMediaFile(path: String, connection: ApiConnection, refresh: Bool = false) async -> URL? {
     let filename = (path as NSString).lastPathComponent.removingPercentEncoding
         .flatMap { $0.isEmpty ? nil : $0 } ?? "file"
     let folder = MediaFileCache.folder(for: path, realm: connection.realmURL)
     let fileURL = folder.appendingPathComponent(filename)
-    if FileManager.default.fileExists(atPath: fileURL.path) {
+    if !refresh && FileManager.default.fileExists(atPath: fileURL.path) {
         MediaFileCache.touch(folder)
         return fileURL
     }
-    guard let (data, _) = await fetchMedia(path: path, connection: connection) else { return nil }
+    guard let (data, response) = await fetchMedia(path: path, connection: connection),
+          !Task.isCancelled else { return nil }
+    // Never persist an error page as an original: retries must hit the network.
+    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        return nil
+    }
     do {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if refresh { unlockMediaFile(fileURL) }
         // Atomic, so a file in the cache is always whole.
         try data.write(to: fileURL, options: .atomic)
     } catch {

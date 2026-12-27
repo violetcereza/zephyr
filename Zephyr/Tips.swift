@@ -98,7 +98,7 @@ struct ConversationJumpTabTip: Tip {
 }
 #endif
 
-/// After the first image selection: Space + arrows drive Quick Look.
+/// After the first image selection: Space + arrows drive the reader.
 struct QuickLookNavigationTip: Tip {
     static let imageSelected = Tips.Event(id: "imageSelected")
 
@@ -108,7 +108,7 @@ struct QuickLookNavigationTip: Tip {
 
     var title: Text { Text("Preview Images") }
     var message: Text? {
-        Text("Press Space to Quick Look a selected image — the arrow keys step through every image in the view.")
+        Text("Open an image with a tap or Space, then swipe or use the arrow keys to browse.")
     }
     var image: Image? { Image(systemName: "eye") }
 }

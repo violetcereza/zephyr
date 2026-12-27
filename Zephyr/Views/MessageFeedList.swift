@@ -506,6 +506,11 @@ struct MessageFeedList: View {
             }
         }
         .environment(quickLook)
+        .readerCover(Bindable(quickLook).request) { request in
+            MediaReader(request: request, items: orderedImages(), connection: store.connection) { id in
+                scroller.place(.message(id), animated: true)
+            }
+        }
         .quickLookPreview(Bindable(quickLook).selection, in: quickLook.items)
         .onChange(of: quickLook.selection) { _, selection in
             if selection != nil {
@@ -534,7 +539,6 @@ struct MessageFeedList: View {
                 // selection back to its anchor.
                 keys.collapseSelectionToAnchor()
             }
-            quickLook.orderedNodes = { orderedImageNodes() }
             keys.attachmentList = { messageId in
                 guard let message = model.messages.first(where: { $0.id == messageId }),
                       MessageWidget.parse(message) == nil
@@ -542,6 +546,16 @@ struct MessageFeedList: View {
                 return MessageAttachment.list(in: cache.content(for: message))
             }
             keys.presentAttachments = { attachments, focusIndex in
+                if keys.selectedMediaIds.count <= 1,
+                   let id = keys.selectedMessageId,
+                   let attachment = attachments[safe: focusIndex],
+                   attachment.mediaId.hasPrefix("img:"),
+                   let item = orderedImages().first(where: {
+                       $0.message?.id == id && MessageAttachment.image($0.node) == attachment
+                   }) {
+                    quickLook.request = ReaderRequest(item: item, thumbnail: nil)
+                    return
+                }
                 Task {
                     await quickLook.present(
                         paths: attachments.map(\.path), focusIndex: focusIndex,
@@ -599,23 +613,23 @@ struct MessageFeedList: View {
         }
     }
 
-    /// Every image in the transcript, in message order — the Quick Look
-    /// session's navigation set.
-    func orderedImageNodes() -> [ImageNode] {
-        var nodes: [ImageNode] = []
-        for message in model.messages {
-            for block in cache.content(for: message).blocks {
-                switch block {
-                case .image(let node):
-                    nodes.append(node)
-                case .imageGallery(let gallery):
-                    nodes.append(contentsOf: gallery)
-                default:
-                    break
+    func orderedImages() -> [ReaderItem] {
+        var items: [ReaderItem] = []
+        for message in model.messages where MessageWidget.parse(message) == nil {
+            for (block, value) in cache.content(for: message).blocks.enumerated() {
+                let images: [ImageNode]
+                switch value {
+                case .image(let node): images = [node]
+                case .imageGallery(let gallery): images = gallery
+                default: continue
+                }
+                for (slot, node) in images.enumerated() {
+                    items.append(ReaderItem(message: ReaderMessage(message), block: block,
+                                            slot: slot, node: node))
                 }
             }
         }
-        return nodes
+        return items
     }
 
     var feedScrollView: some View {
