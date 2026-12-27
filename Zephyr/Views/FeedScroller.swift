@@ -413,6 +413,12 @@ final class FeedScroller {
         }
     }
 
+    var timelineEnd: CGFloat? { liveEnd?.maxY }
+
+    func hasPlaced(_ position: FeedRowPosition) -> Bool {
+        isPlaced(.parked(position))
+    }
+
     func phaseChanged(_ phase: ScrollPhase) {
         // User-driven phases only — programmatic scrolls (the binding,
         // placement passes) report `.animating`.

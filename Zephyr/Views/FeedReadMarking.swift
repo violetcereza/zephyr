@@ -155,6 +155,7 @@ extension MessageFeedList {
 /// and DM transcripts, which do not mark individual rows as they pass by.
 struct VisibleMessageTargets: ViewModifier {
     let enabled: Bool
+    let obscured: Bool
     let action: ([String]) -> Void
     let onReaderAway: () -> Void
     /// True when the return is about to move the viewport (what's in
@@ -165,7 +166,7 @@ struct VisibleMessageTargets: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content.modifier(PresentReaderTargets(
-                action: action, onReaderAway: onReaderAway,
+                obscured: obscured, action: action, onReaderAway: onReaderAway,
                 onReaderReturn: onReaderReturn))
         } else {
             content
@@ -180,6 +181,7 @@ struct VisibleMessageTargets: ViewModifier {
 /// those read erases the reader's resume point. The targets in view when
 /// the reader returns are reported then.
 private struct PresentReaderTargets: ViewModifier {
+    let obscured: Bool
     let action: ([String]) -> Void
     let onReaderAway: () -> Void
     /// True when the return is about to move the viewport (what's in
@@ -198,13 +200,16 @@ private struct PresentReaderTargets: ViewModifier {
         content
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.2) { identifiers in
                 visible.identifiers = identifiers
-                if visible.readerPresent { action(identifiers) }
+                if visible.readerPresent && !obscured { action(identifiers) }
+            }
+            .onChange(of: obscured) { _, hidden in
+                if !hidden && visible.readerPresent { action(visible.identifiers) }
             }
             .modifier(ReaderPresence { isPresent, initial in
                 visible.readerPresent = isPresent
                 guard !initial else { return }
                 if isPresent {
-                    if !onReaderReturn() { action(visible.identifiers) }
+                    if !onReaderReturn() && !obscured { action(visible.identifiers) }
                 } else {
                     onReaderAway()
                 }

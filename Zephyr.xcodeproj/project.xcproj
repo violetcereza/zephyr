@@ -173,6 +173,7 @@
             { "path": "MessageActionSheets.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "MessageContentView.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "MessageFeedList.swift", "target-membership": [ "Zephyr/compile-sources" ] },
+            { "path": "FeedTransition.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "MessageRow.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "MessageWidgetView.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "MessageWindowView.swift", "target-membership": [ "Zephyr/compile-sources" ] },
