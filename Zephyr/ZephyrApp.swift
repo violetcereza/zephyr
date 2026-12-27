@@ -409,16 +409,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(WindowReader { signInWindow = $0 })
                 #else
-                // Scrollable so the keyboard can't hide the lower fields
-                // or the error text under it on iPhone.
-                ScrollView {
-                    LoginView()
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                // visionOS has no scrollDismissesKeyboard.
-                #if !os(visionOS)
-                .scrollDismissesKeyboard(.interactively)
-                #endif
+                LoginView()
                 #endif
             case .failed(let message):
                 VStack(spacing: 12) {

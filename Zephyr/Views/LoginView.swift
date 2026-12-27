@@ -44,6 +44,40 @@ struct LoginView: View {
     #endif
 
     var body: some View {
+        Group {
+            #if os(macOS)
+            content
+                .padding(40)
+                .frame(minWidth: 460, minHeight: 380)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
+            GeometryReader { viewport in
+                ScrollView {
+                    content
+                        .frame(maxWidth: 380)
+                        .padding(20)
+                        .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                #if os(iOS)
+                .scrollDismissesKeyboard(.interactively)
+                #endif
+            }
+            .controlSize(.large)
+            .buttonStyle(.bordered)
+            .multilineTextAlignment(.center)
+            #endif
+        }
+        .onAppear {
+            // Straight to this server's sign-in options.
+            guard let reauthenticating, case .realm = step else { return }
+            realmText = reauthenticating.realmURL.absoluteString
+            email = reauthenticating.email
+            discoverRealm()
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 16) {
             Image(systemName: "bubble.left.and.bubble.right.fill")
                 .font(.system(size: 40))
@@ -73,30 +107,15 @@ struct LoginView: View {
                     .multilineTextAlignment(.center)
             }
         }
-        .padding(40)
-        .frame(minWidth: 460, minHeight: 380)
-        #if os(macOS)
-        // As tall as the step on show, no shorter: a minimum-only frame
-        // tells the window it can shrink to 380 whatever is inside, and
-        // the credentials step (SSO buttons and the fields) is taller —
-        // it clipped at both ends. Now the window grows to hold it.
-        // Vertical only, so the error text still wraps at its width.
-        .fixedSize(horizontal: false, vertical: true)
-        #endif
-        .onAppear {
-            // Straight to this server's sign-in options.
-            guard let reauthenticating, case .realm = step else { return }
-            realmText = reauthenticating.realmURL.absoluteString
-            email = reauthenticating.email
-            discoverRealm()
-        }
     }
 
     private var realmForm: some View {
         VStack(spacing: 12) {
-            TextField("Organization URL (e.g. chat.zulip.org)", text: $realmText)
+            Text("Organization URL")
+                .font(.headline)
+            TextField("Organization URL", text: $realmText, prompt: Text("e.g. chat.zulip.org"))
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 320)
+                .frame(maxWidth: 320)
                 .textContentType(.URL)
                 .autocorrectionDisabled()
                 #if os(iOS) || os(visionOS)
@@ -104,9 +123,19 @@ struct LoginView: View {
                 .textInputAutocapitalization(.never)
                 #endif
                 .onSubmit { discoverRealm() }
-            Button("Continue") { discoverRealm() }
-                .keyboardShortcut(.defaultAction)
-                .disabled(realmText.isEmpty || busy)
+            Button {
+                discoverRealm()
+            } label: {
+                Text("Continue")
+                    #if !os(macOS)
+                    .frame(maxWidth: 280)
+                    #endif
+            }
+            #if !os(macOS)
+            .buttonStyle(.borderedProminent)
+            #endif
+            .keyboardShortcut(.defaultAction)
+            .disabled(realmText.isEmpty || busy)
             if busy { ProgressView().controlSize(.small) }
         }
     }
@@ -140,7 +169,7 @@ struct LoginView: View {
                                 }
                                 Text("Sign in with \(authMethod.displayName)")
                             }
-                            .frame(width: 260)
+                            .frame(maxWidth: 260)
                         }
                         .buttonStyle(.bordered)
                         .disabled(busy)
@@ -161,12 +190,12 @@ struct LoginView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 240)
+                    .frame(maxWidth: 240)
                 }
 
                 TextField("Email", text: $email)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 320)
+                    .frame(maxWidth: 320)
                     // Keychain/Passwords AutoFill offers saved credentials.
                     .textContentType(.username)
                     .autocorrectionDisabled()
@@ -178,14 +207,18 @@ struct LoginView: View {
                 case .password:
                     SecureField("Password", text: $password)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 320)
+                        .frame(maxWidth: 320)
                         .textContentType(.password)
                         .onSubmit { signIn(settings, realm: realm) }
                 case .apiKey:
-                    SecureField("API key (Personal settings → Account & privacy)", text: $apiKey)
+                    SecureField("API key", text: $apiKey)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 320)
+                        .frame(maxWidth: 320)
                         .onSubmit { signIn(settings, realm: realm) }
+                    Text("Find your API key in Personal settings → Account & privacy.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 320)
                 }
             }
 
@@ -201,6 +234,9 @@ struct LoginView: View {
                 }
                 if showsForm {
                     Button("Sign In") { signIn(settings, realm: realm) }
+                        #if !os(macOS)
+                        .buttonStyle(.borderedProminent)
+                        #endif
                         .keyboardShortcut(.defaultAction)
                         .disabled(busy || email.isEmpty
                             || (method == .password ? password.isEmpty : apiKey.isEmpty))
@@ -210,9 +246,11 @@ struct LoginView: View {
                 Button("Sign in with an API key instead…") {
                     showAdvanced = true
                 }
+                #if os(macOS)
                 .buttonStyle(.plain)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                #endif
             }
             if busy { ProgressView().controlSize(.small) }
         }
