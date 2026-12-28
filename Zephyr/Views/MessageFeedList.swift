@@ -101,6 +101,7 @@ struct MessageFeedList: View {
         var markerId: Int?
         var day: Date?
         var headerMode: HeaderMode?
+        var appearance: MessageAppearance?
         var sections: [FeedSection]?
         /// Each headed run, by every message in it — for the floating
         /// header, which goes by the row under the viewport's top.
@@ -268,7 +269,7 @@ struct MessageFeedList: View {
            memo.contextVersion == channelContext?.messagesVersion,
            memo.contextID == channelContext.map(ObjectIdentifier.init),
            memo.historyBounds == [model.haveOldest, model.haveNewest],
-           memo.headerMode == headerMode
+           memo.headerMode == headerMode, memo.appearance == messageAppearance
         {
             return cached
         }
@@ -290,6 +291,7 @@ struct MessageFeedList: View {
         memo.markerId = model.firstUnreadMarkerId
         memo.day = today
         memo.headerMode = headerMode
+        memo.appearance = messageAppearance
         memo.sections = built
         memo.runs = Self.runs(in: built)
         memo.trailingDates.removeAll(keepingCapacity: true)
@@ -341,18 +343,22 @@ struct MessageFeedList: View {
                 if let next = group.nextRow { activity[next] = group } else { trailing = group }
             }
         }
-        func startDayIfNeeded(for message: Message) {
+        func startDayIfNeeded(for message: Message, beforeSummary: Bool = false) {
             let date = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
             let day = calendar.startOfDay(for: date)
             guard day != lastDay else { return }
-            current.items.append(.daySeparator(day))
+            // Consume the boundary even when hidden so the same date
+            // doesn't reappear immediately below the summary.
+            if !beforeSummary || messageAppearance == .forum {
+                current.items.append(.daySeparator(day))
+            }
             lastDay = day
             lastSender = nil
         }
 
         func appendActivity(_ group: FeedTimeline.Activity) {
             if let first = group.messages.first {
-                startDayIfNeeded(for: first)
+                startDayIfNeeded(for: first, beforeSummary: true)
             }
             current.items.append(.activity(group))
             lastSender = nil
