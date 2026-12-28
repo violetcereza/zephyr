@@ -179,6 +179,10 @@ struct FeedMotion: ViewModifier {
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { old, new in
                 if old != .zero, old != new {
+                    // On iPhone the toolbar can change height while the new
+                    // feed is still hidden. Settle against the new bounds.
+                    if old.width == new.width, feed.transition?.destination.isEmpty == true { return }
+                    feed.topAnchorSpace = 0
                     feed.transition = nil
                     feed.anchorSpace = 0
                 }
@@ -186,6 +190,7 @@ struct FeedMotion: ViewModifier {
             .onScrollPhaseChange { _, phase in
                 if phase == .tracking || phase == .interacting || phase == .decelerating {
                     feed.transition = nil
+                    feed.topAnchorSpace = 0
                     feed.anchorSpace = 0
                 }
             }
@@ -204,11 +209,25 @@ struct FeedMotion: ViewModifier {
         while ContinuousClock.now < deadline {
             guard !Task.isCancelled, feed.transition != nil, !scroll.readerHasScrolled else { return }
             if let frame = scroll.rows[motion.anchor.id], scroll.viewportHeight > 0 {
-                if previous == frame, scroll.hasPlaced(motion.anchor) { break }
+                if previous == frame, scroll.hasPlaced(motion.anchor) {
+                    break
+                }
+                // Collapsing earlier messages can leave too little content
+                // above the anchor. Project its top at the start of history
+                // only after the row and scroll geometry have caught up.
+                if feed.topAnchorSpace == 0, previous == frame, feed.model.haveOldest {
+                    let target = motion.anchor.wantedTop(rowHeight: frame.height, viewportHeight: scroll.viewportHeight)
+                    let missing = target - frame.minY - scroll.distanceFromStart
+                    if missing > 2 {
+                        feed.topAnchorSpace = min(missing, scroll.viewportHeight)
+                    }
+                }
                 if let end = scroll.timelineEnd, feed.anchorSpace == 0 {
                     let target = motion.anchor.wantedTop(rowHeight: frame.height, viewportHeight: scroll.viewportHeight)
                     let missing = scroll.viewportHeight - end + frame.minY - target
-                    if missing > 2 { feed.anchorSpace = min(missing, scroll.viewportHeight) }
+                    if missing > 2 {
+                        feed.anchorSpace = min(missing, scroll.viewportHeight)
+                    }
                 }
                 previous = frame
             }

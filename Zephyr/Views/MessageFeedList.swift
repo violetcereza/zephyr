@@ -53,6 +53,7 @@ struct MessageFeedList: View {
     let expandChannel: ((Int) -> Void)?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State var transition: FeedTransition?
+    @State var topAnchorSpace: CGFloat = 0
     @State var anchorSpace: CGFloat = 0
     @State var activityFrames = ActivityFrames()
 
@@ -749,6 +750,7 @@ struct MessageFeedList: View {
                     .feedEnd(scroller: scroller)
             }
             .scrollTargetLayout()
+            .padding(.top, topAnchorSpace)
             .opacity(transition == nil || reduceMotion ? 1 : 0)
             .padding(.horizontal, 16)
             // Hover, cursor rects, and clicks pause while scrolling.
