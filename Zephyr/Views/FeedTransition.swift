@@ -136,11 +136,7 @@ private struct ChatActivitySummary: View {
                 .font(.system(size: countSize))
             HStack(spacing: 5.6) {
                 ForEach(topics, id: \.self) { topic in
-                    Text(topic)
-                        .font(.system(size: 11))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .overlay(Capsule().stroke(.secondary.opacity(0.4), lineWidth: 1))
+                    ChatTopicPill(title: topic)
                 }
             }
             HStack(spacing: -7) {

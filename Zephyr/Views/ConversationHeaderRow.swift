@@ -1,12 +1,39 @@
 import SwiftUI
 import ZulipModel
 
+struct ChatTopicPill: View {
+    let title: String
+    var resolved = false
+    var glyph: String? = nil
+    var glyphColor: Color = .secondary
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let glyph {
+                Image(systemName: glyph)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(glyphColor)
+            }
+            if resolved {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            Text(title).lineLimit(1)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .overlay(Capsule().stroke(.secondary.opacity(0.4), lineWidth: 1))
+    }
+}
+
 /// A recipient bar in the web app's style: full-width, tinted with the
 /// channel's color, leading colored channel glyph.
 struct ConversationHeaderRow: View {
     let store: PerAccountStore
     let conversationKey: ConversationKey
     let includeChannel: Bool
+    let chatPill: Bool
     let onTap: ((ConversationKey) -> Void)?
 
     @Environment(KeyboardRouter.self) private var keys: KeyboardRouter?
@@ -55,44 +82,58 @@ struct ConversationHeaderRow: View {
         }
     }
 
+    private var forumLabel: some View {
+        HStack(spacing: 7) {
+            // The # (or lock/globe) marks the channel — shown only when
+            // the channel is part of the label. A topic-only header in
+            // a channel feed shouldn't wear a channel glyph.
+            if includeChannel || streamId == nil {
+                Image(systemName: glyph)
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(
+                        streamId == nil
+                            ? AnyShapeStyle(.secondary) : AnyShapeStyle(channelColor))
+            }
+            if isResolved {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.callout)
+            }
+            Text(label)
+                .font(.body.weight(.semibold))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            streamId == nil
+                ? AnyShapeStyle(.quaternary.opacity(0.45))
+                : AnyShapeStyle(channelColor.opacity(0.16)),
+            in: RoundedRectangle(cornerRadius: 6))
+        // Opaque under the translucent tint so rows don't ghost through
+        // a pinned header — clipped to the pill, so the top padding and
+        // the corners stay clear and scrolled rows show around it.
+        .background(.background, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(.rect)
+    }
+
     var body: some View {
         Button {
             onTap?(conversationKey)
         } label: {
-            HStack(spacing: 7) {
-                // The # (or lock/globe) marks the channel — shown only when
-                // the channel is part of the label. A topic-only header in
-                // a channel feed shouldn't wear a channel glyph.
-                if includeChannel || streamId == nil {
-                    Image(systemName: glyph)
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(
-                            streamId == nil
-                                ? AnyShapeStyle(.secondary) : AnyShapeStyle(channelColor))
-                }
-                if isResolved {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.callout)
-                }
-                Text(label)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+            if chatPill {
+                ChatTopicPill(title: label, resolved: isResolved,
+                              glyph: includeChannel ? glyph : nil,
+                              glyphColor: streamId == nil ? .secondary : channelColor)
+                    .background(.background, in: Capsule())
+                    .padding(.leading, 48)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            } else {
+                forumLabel
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                streamId == nil
-                    ? AnyShapeStyle(.quaternary.opacity(0.45))
-                    : AnyShapeStyle(channelColor.opacity(0.16)),
-                in: RoundedRectangle(cornerRadius: 6))
-            // Opaque under the translucent tint so rows don't ghost through
-            // a pinned header — clipped to the pill, so the top padding and
-            // the corners stay clear and scrolled rows show around it.
-            .background(.background, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .padding(.top, 8)

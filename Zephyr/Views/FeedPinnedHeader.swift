@@ -11,7 +11,7 @@ struct FeedRun: Equatable {
 
 /// Which run's header floats at the top of the feed: the one under the
 /// viewport's top edge whose own header has scrolled out above it. As the
-/// run's last row leaves, it pushes the header out with it.
+/// next header arrives, it pushes the current header out.
 ///
 /// The feed draws this itself, over the scroll view, instead of leaving
 /// it to `LazyVStack(pinnedViews:)`. Pinned headers and a scroll-position
@@ -40,7 +40,21 @@ final class FeedPinnedHeader {
     /// Reads the header's place from the rows' frames, after a layout
     /// pass. `runOf` gives the run a row belongs to (nil: no header).
     /// Observed state is written on edges only.
-    func update(rows: [Int: CGRect], viewportHeight: CGFloat, runOf: (Int) -> FeedRun?) {
+    func update(rows: [Int: CGRect], viewportHeight: CGFloat,
+                supplementary: [String: CGRect] = [:], trailingDates: [String: Int] = [:],
+                runOf: (Int) -> FeedRun?) {
+        // A date immediately before the next topic extends the preceding
+        // run. Its bottom is the next header's top, even after the last
+        // message has left the viewport. Ignore the feed's initial date.
+        var approachingDate: (first: Int, bottom: CGFloat)?
+        for (id, frame) in supplementary where frame.minY <= height && frame.maxY > 0 {
+            guard let first = trailingDates[id] else { continue }
+            if frame.minY <= 0 {
+                set(first, min(0, frame.maxY - height))
+                return
+            }
+            approachingDate = (first, frame.maxY)
+        }
         // The row under the viewport's top edge.
         let top = rows
             .filter { $0.value.maxY > 0 && $0.value.minY < viewportHeight }
@@ -55,9 +69,9 @@ final class FeedPinnedHeader {
             set(nil, 0)
             return
         }
-        // The run's last row carries the header out with it.
-        let push = rows[run.lastRow].map { min(0, $0.maxY - height) } ?? 0
-        set(run.firstRow, push)
+        let bottom = approachingDate?.first == run.firstRow
+            ? approachingDate?.bottom : rows[run.lastRow]?.maxY
+        set(run.firstRow, min(0, (bottom ?? height) - height))
     }
 
     private func set(_ run: Int?, _ offset: CGFloat) {

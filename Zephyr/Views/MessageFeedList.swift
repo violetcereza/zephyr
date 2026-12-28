@@ -104,6 +104,7 @@ struct MessageFeedList: View {
         /// Each headed run, by every message in it — for the floating
         /// header, which goes by the row under the viewport's top.
         var runs: [Int: (run: FeedRun, key: ConversationKey)] = [:]
+        var trailingDates: [String: Int] = [:]
     }
     @State var sectionsMemo = SectionsMemo()
     /// Which conversation's header floats at the top of the feed.
@@ -227,12 +228,14 @@ struct MessageFeedList: View {
         case daySeparator(String)
         case unreadMarker
         case activity(FeedTimeline.Activity)
-        case timelineHeader(ConversationKey, Int)
+        // The destination feed renders both sides of a transition. Its
+        // header mode may be hidden even when the source showed topic pills.
+        case timelineHeader(ConversationKey, Int, HeaderMode)
         case message(Message, showHeader: Bool, joinsNext: Bool)
 
         var id: String {
             switch self {
-            case .timelineHeader(_, let row): "hdr-\(row)"
+            case .timelineHeader(_, let row, _): "hdr-\(row)"
             case .activity(let activity): activity.id
             case .daySeparator(let label): "day-\(label)"
             case .unreadMarker: FeedScroller.markerId
@@ -276,7 +279,7 @@ struct MessageFeedList: View {
         if timeline != nil {
             for section in built {
                 if let key = section.headerKey, let row = section.headerFirstMessageId {
-                    let header = Item.timelineHeader(key, row)
+                    let header = Item.timelineHeader(key, row, headerMode)
                     memo.rendered[header.id] = header
                 }
                 for item in section.items { memo.rendered[item.id] = item }
@@ -288,6 +291,13 @@ struct MessageFeedList: View {
         memo.headerMode = headerMode
         memo.sections = built
         memo.runs = Self.runs(in: built)
+        memo.trailingDates.removeAll(keepingCapacity: true)
+        for section in built {
+            if let first = section.headerFirstMessageId, let last = section.items.last,
+               case .daySeparator = last {
+                memo.trailingDates[last.id] = first
+            }
+        }
         return built
     }
 
@@ -329,19 +339,26 @@ struct MessageFeedList: View {
                 if let next = group.nextRow { activity[next] = group } else { trailing = group }
             }
         }
-        for message in model.messages {
-            if let group = activity[message.id] {
-                current.items.append(.activity(group))
-                lastSender = nil
-            }
+        func startDayIfNeeded(for message: Message) {
             let date = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
             let day = Calendar.current.dateComponents([.year, .month, .day], from: date)
-            if day != lastDay {
-                // Ends the previous section, above the next one's header.
-                current.items.append(.daySeparator(daySeparatorLabel(for: date)))
-                lastDay = day
-                lastSender = nil
-            }
+            guard day != lastDay else { return }
+            current.items.append(.daySeparator(daySeparatorLabel(for: date)))
+            lastDay = day
+            lastSender = nil
+        }
+
+        // A collapsed run keeps the date of its first message. Place the
+        // marker before the summary, just as it precedes a channel header.
+        func appendActivity(_ group: FeedTimeline.Activity) {
+            if let first = group.messages.first { startDayIfNeeded(for: first) }
+            current.items.append(.activity(group))
+            lastSender = nil
+        }
+
+        for message in model.messages {
+            if let group = activity[message.id] { appendActivity(group) }
+            startDayIfNeeded(for: message)
             if headerMode != .hidden,
                let key = Unreads.conversationKey(for: message, selfUserId: store.selfUserId),
                key != lastKey {
@@ -365,10 +382,10 @@ struct MessageFeedList: View {
             lastSender = message.senderId
             lastTimestamp = message.timestamp
         }
+        if let trailing { appendActivity(trailing) }
         if current.headerKey != nil || !current.items.isEmpty {
             out.append(current)
         }
-        if let trailing { out[out.count - 1].items.append(.activity(trailing)) }
         return out
     }
 
@@ -410,7 +427,8 @@ struct MessageFeedList: View {
                         scroller.onLayout = {
                             timeline?.record(scroller, activityFrames)
                             pinnedHeader.update(
-                                rows: scroller.rows, viewportHeight: scroller.viewportHeight
+                                rows: scroller.rows, viewportHeight: scroller.viewportHeight,
+                                supplementary: activityFrames.rows, trailingDates: sectionsMemo.trailingDates
                             ) { sectionsMemo.runs[$0]?.run }
                         }
                         // Warm-reopen marker re-aim, deferred out of init:
@@ -629,8 +647,8 @@ struct MessageFeedList: View {
     @ViewBuilder
     func feedRow(_ item: Item) -> some View {
         switch item {
-        case .timelineHeader(let key, let row):
-            conversationHeader(key, row: row)
+        case .timelineHeader(let key, let row, let mode):
+            conversationHeader(key, row: row, mode: mode)
         case .activity(let group):
             activityRow(group)
         case .daySeparator(let label):
@@ -720,7 +738,7 @@ struct MessageFeedList: View {
                         if let key = section.headerKey,
                            let firstMessageId = section.headerFirstMessageId {
                             FeedRunHeader(pinned: pinnedHeader, firstRow: firstMessageId) {
-                                conversationHeader(key, row: firstMessageId)
+                                conversationHeader(key, row: firstMessageId, mode: headerMode)
                             }
                             .timelineFrame("hdr-\(firstMessageId)", in: activityFrames)
                             .id("hdr-\(firstMessageId)")
@@ -794,7 +812,7 @@ struct MessageFeedList: View {
                 if let key = sectionsMemo.runs[firstRow]?.key {
                     // Inset as the stack is, so it sits exactly over its
                     // run's own header.
-                    conversationHeader(key, row: firstRow)
+                    conversationHeader(key, row: firstRow, mode: headerMode)
                         .padding(.horizontal, 16)
                 }
             }
@@ -803,10 +821,16 @@ struct MessageFeedList: View {
         .modifier(FeedMotion(feed: self))
     }
 
-    func conversationHeader(_ key: ConversationKey, row: Int) -> some View {
+    private var isCombinedFeed: Bool {
+        if case .combinedFeed = model.narrow { return true }
+        return false
+    }
+
+    func conversationHeader(_ key: ConversationKey, row: Int, mode: HeaderMode) -> some View {
         ConversationHeaderRow(
             store: store, conversationKey: key,
-            includeChannel: headerMode == .channelAndTopic,
+            includeChannel: mode == .channelAndTopic,
+            chatPill: messageAppearance == .chat && (mode == .topicOnly || isCombinedFeed),
             onTap: onHeaderTap.map { action in
                 { key in
                     timeline?.preferred = row
