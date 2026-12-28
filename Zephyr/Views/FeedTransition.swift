@@ -59,6 +59,7 @@ final class FeedTransitionCoordinator {
     private var narrow: Narrow?
     private var memo: MessageFeedList.SectionsMemo?
     private var height: CGFloat = 0
+    private var transitionBounds: Range<CGFloat> = 0..<0
     private var frames: [Int: CGRect] = [:]
     private var summaries: [String: CGRect] = [:]
     var preferred: Int?
@@ -89,15 +90,17 @@ final class FeedTransitionCoordinator {
     func record(_ scroller: FeedScroller, _ activity: ActivityFrames) {
         guard owner === scroller, !scroller.rows.isEmpty else { return }
         height = scroller.viewportHeight
+        transitionBounds = scroller.transitionBounds
         frames = scroller.rows
         summaries = activity.rows
     }
 
     static func snapshot(_ frames: [Int: CGRect], _ summaries: [String: CGRect],
-                         height: CGFloat, memo: MessageFeedList.SectionsMemo) -> FeedTransition.Rows {
+                         bounds: Range<CGFloat>, memo: MessageFeedList.SectionsMemo) -> FeedTransition.Rows {
         var result: FeedTransition.Rows = [:]
         func add(_ key: String, _ frame: CGRect) {
-            guard frame.maxY > 0, frame.minY < height, let item = memo.rendered[key] else { return }
+            guard frame.maxY > bounds.lowerBound, frame.minY < bounds.upperBound,
+                  let item = memo.rendered[key] else { return }
             result[key] = FeedSnapshot(item: item, frame: frame)
         }
         for (id, frame) in frames { add(FeedScroller.rowId(id), frame) }
@@ -116,7 +119,8 @@ final class FeedTransitionCoordinator {
         guard let id = FeedTimeline.anchor(visible: visible, surviving: Set(model.messages.map(\.id)),
                                            preferred: preferred, height: height),
               let frame = visible[id] else { return nil }
-        let source = Self.snapshot(visible, summaries, height: height, memo: memo)
+        // Only unobscured rows can anchor, but rows behind the bars animate too.
+        let source = Self.snapshot(frames, summaries, bounds: transitionBounds, memo: memo)
         guard source[FeedScroller.rowId(id)] != nil else { return nil }
         return FeedTransition(anchor: FeedRowPosition(id: id, frame: frame, viewportHeight: height,
                                                       preserveTop: true),
@@ -235,7 +239,7 @@ struct FeedMotion: ViewModifier {
         }
         guard !Task.isCancelled, feed.transition != nil, !feed.reduceMotion else { return }
         let destination = FeedTransitionCoordinator.snapshot(
-            scroll.rows, feed.activityFrames.rows, height: scroll.viewportHeight, memo: feed.sectionsMemo)
+            scroll.rows, feed.activityFrames.rows, bounds: scroll.transitionBounds, memo: feed.sectionsMemo)
         guard destination[FeedScroller.rowId(motion.anchor.id)] != nil else { return }
         feed.transition?.destination = destination
         try? await Task.sleep(for: .milliseconds(16))
@@ -271,6 +275,7 @@ private struct FeedMotionOverlay: View {
                 }
             }
         }
-        .clipped()
+        // Keep the scroll view's origin, but let snapshots draw under the
+        // translucent bars. Only individual collapsing rows need clipping.
     }
 }

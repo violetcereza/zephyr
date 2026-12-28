@@ -414,6 +414,7 @@ final class FeedScroller {
     }
 
     @ObservationIgnored private(set) var distanceFromStart: CGFloat = .infinity
+    @ObservationIgnored private(set) var transitionBounds: Range<CGFloat> = 0..<0
 
     var timelineEnd: CGFloat? { liveEnd?.maxY }
 
@@ -464,6 +465,7 @@ final class FeedScroller {
     /// bottom" froze at whatever it was a few points off the bottom.
     struct Geometry: Equatable {
         var topInset: CGFloat = 0
+        var bottomInset: CGFloat = 0
         var offset: CGFloat = 0
         var containerHeight: CGFloat = 0
         /// The (estimated) content height: with it, the observer also
@@ -480,6 +482,7 @@ final class FeedScroller {
         init(_ geometry: ScrollGeometry) {
             let bottomGap = geometry.contentSize.height - geometry.visibleRect.maxY
             topInset = geometry.contentInsets.top
+            bottomInset = geometry.contentInsets.bottom
             offset = geometry.contentOffset.y
             containerHeight = geometry.containerSize.height
             contentHeight = geometry.contentSize.height
@@ -490,6 +493,7 @@ final class FeedScroller {
 
     func geometryChanged(from old: Geometry, to new: Geometry) {
         viewportHeight = new.containerHeight
+        transitionBounds = -max(0, new.topInset)..<(viewportHeight + max(0, new.bottomInset))
         distanceFromStart = new.offset + new.topInset
         contentOffset = new.offset
         restsOnBottom = !new.offBottom
