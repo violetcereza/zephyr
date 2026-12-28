@@ -152,6 +152,7 @@
             { "path": "ChannelFeedView.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "ChannelTopicsView.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "ComposeBar.swift", "target-membership": [ "Zephyr/compile-sources" ] },
+            { "path": "VoiceMemoBar.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "ConversationHeaderRow.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "CornerAdaptation.swift", "target-membership": [ "Zephyr/compile-sources" ] },
             { "path": "Destination.swift", "target-membership": [ "Zephyr/compile-sources" ] },

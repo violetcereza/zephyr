@@ -238,7 +238,7 @@ private enum ComposeSuggestion: Identifiable {
 /// notifications. Fixed mode composes into a known conversation; channel
 /// mode adds a topic field.
 struct ComposeBar: View {
-    enum Mode {
+    enum Mode: Equatable {
         case fixed(SendDestination, placeholder: String)
         case channel(streamId: Int)
     }
@@ -253,6 +253,7 @@ struct ComposeBar: View {
     let store: PerAccountStore
     let mode: Mode
 
+    @State private var memo = VoiceMemo()
     @State private var text = ""
     @State private var topicFieldFocused = false
     @State private var photoPickerItems: [PhotosPickerItem] = []
@@ -389,10 +390,10 @@ struct ComposeBar: View {
     var body: some View {
         let _ = PerfLog.render("ComposeBar")
         VStack(alignment: .leading, spacing: 6) {
-            if expanded {
+            if expanded && !memo.active {
                 dragHandle
             }
-            if !suggestions.isEmpty {
+            if !memo.active && !suggestions.isEmpty {
                 suggestionsCard
             }
             if !uploads.isEmpty {
@@ -416,47 +417,22 @@ struct ComposeBar: View {
                     Spacer(minLength: 0)
                 }
             }
-            HStack(alignment: rowAlignment, spacing: 8) {
-                #if os(macOS)
-                if expanded {
-                    macExpandedColumn
-                } else {
-                    plusMenu
-                }
-                #else
-                plusMenu
-                #endif
-                VStack(alignment: .leading, spacing: 6) {
-                    if case .channel(let streamId) = mode, showsTopicField {
-                        TopicAutocompleteField(
-                            store: store, streamId: streamId, topic: $topicText,
-                            // An empty field sends to general chat here.
-                            prompt: store.topicsPolicy(streamId: streamId).allowsEmptyTopic
-                                ? "general chat" : "Topic",
-                            plainStyle: true, dropUp: true,
-                            onCommit: { messageFocused = true },
-                            onFocusChange: { focused in
-                                topicFieldFocused = focused
-                                if !focused { topicNotice = nil }
-                                updateComposeInputFocus()
-                            },
-                            notice: topicNotice,
-                            focusRequest: topicFocusRequest,
-                            onTabOut: { _ in messageFocused = true })
-                            .frame(maxWidth: 260)
-                            .onChange(of: topicText) {
-                                topicNotice = nil
-                                if topicText.isEmpty { topicPinnedByReply = false }
-                                if !text.isEmpty { scheduleDraftSave() }
-                            }
-                    }
-                    if expanded {
-                        expandedEditor
-                    } else {
-                        compactField
-                    }
-                }
+            if memo.active {
+                topicField
+                VoiceMemoBar(memo: memo, cancelSize: Self.plusButtonSize, send: sendMemo)
+            } else {
+                editorRow
             }
+        }
+        .onChange(of: mode) { leaveMemo() }
+        .onChange(of: store.accountId) { leaveMemo() }
+        .onDisappear { leaveMemo() }
+        .alert("Voice Memo", isPresented: Binding(
+            get: { memo.error != nil }, set: { if !$0 { memo.error = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(memo.error ?? "")
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -594,10 +570,91 @@ struct ComposeBar: View {
 
     // MARK: Messages-style bar pieces
 
+    @ViewBuilder private var topicField: some View {
+        if case .channel(let streamId) = mode, showsTopicField {
+            TopicAutocompleteField(
+                store: store, streamId: streamId, topic: $topicText,
+                // An empty field sends to general chat here.
+                prompt: store.topicsPolicy(streamId: streamId).allowsEmptyTopic
+                    ? "general chat" : "Topic",
+                plainStyle: true, dropUp: true,
+                onCommit: { messageFocused = true },
+                onFocusChange: { focused in
+                    topicFieldFocused = focused
+                    if !focused { topicNotice = nil }
+                    updateComposeInputFocus()
+                },
+                notice: topicNotice,
+                focusRequest: topicFocusRequest,
+                onTabOut: { _ in messageFocused = true })
+                .frame(maxWidth: 260)
+                .onChange(of: topicText) {
+                    topicNotice = nil
+                    if topicText.isEmpty { topicPinnedByReply = false }
+                    if !text.isEmpty { scheduleDraftSave() }
+                }
+        }
+    }
+
+    private var editorRow: some View {
+        HStack(alignment: rowAlignment, spacing: 8) {
+            #if os(macOS)
+            if expanded {
+                macExpandedColumn
+            } else {
+                plusMenu
+            }
+            #else
+            plusMenu
+            #endif
+            VStack(alignment: .leading, spacing: 6) {
+                topicField
+                if expanded {
+                    expandedEditor
+                } else {
+                    compactField
+                }
+            }
+        }
+    }
+
+    private func leaveMemo() {
+        // A confirmed send belongs to its original account and destination,
+        // even if the composer disappears before the upload finishes.
+        if memo.phase == .uploading {
+            memo = VoiceMemo()
+        } else {
+            memo.discard()
+        }
+    }
+
+    private func sendMemo() {
+        guard let destination else {
+            topicNotice = "A topic must be specified."
+            topicFocusRequest += 1
+            return
+        }
+        let memo = self.memo
+        guard let url = memo.beginUpload() else { return }
+        let duration = VoiceMemo.time(memo.duration)
+        let account = store
+        upload(fileURL: url, securityScoped: false, finished: {
+            if self.memo === memo { memo.uploadEnded(url) } else { memo.discard() }
+        }, onUploaded: { path in
+            guard memo.isUploading(url) else { return }
+            account.send("![Voice memo · \(duration)](\(path))", to: destination)
+            memo.discard()
+        })
+    }
+
     /// Messages' + button: attachments, preview, and the long-form
     /// editor toggle in one menu.
     private var plusMenu: some View {
         Menu {
+            Button("Voice Memo", systemImage: "mic") {
+                messageFocused = false
+                memo.record()
+            }
             Button("Attach File…", systemImage: "paperclip") {
                 showFileImporter = true
             }
@@ -1358,11 +1415,12 @@ struct ComposeBar: View {
     /// security-scoped URL stays open until the upload ends. `finished`
     /// runs either way, once the upload is over.
     private func upload(
-        fileURL: URL, securityScoped: Bool, finished: (@MainActor () -> Void)? = nil
+        fileURL: URL, securityScoped: Bool, finished: (@MainActor () -> Void)? = nil,
+        onUploaded: (@MainActor (String) -> Void)? = nil
     ) {
         let filename = fileURL.lastPathComponent
         let mimeType = Self.mimeType(for: filename)
-        startUpload(filename: filename, mimeType: mimeType, finished: finished) { connection, progress in
+        startUpload(filename: filename, mimeType: mimeType, finished: finished, onUploaded: onUploaded) { connection, progress in
             let scoped = securityScoped && fileURL.startAccessingSecurityScopedResource()
             defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
             return try await connection.uploadFile(
@@ -1408,6 +1466,7 @@ struct ComposeBar: View {
     /// the draft — or the file named in the failure alert.
     private func startUpload(
         filename: String, mimeType: String, finished: (@MainActor () -> Void)?,
+        onUploaded: (@MainActor (String) -> Void)? = nil,
         perform: @escaping (ApiConnection, @escaping @Sendable (Double) -> Void) async throws -> String
     ) {
         let item = UploadItem(filename: filename)
@@ -1436,6 +1495,10 @@ struct ComposeBar: View {
             // Any spaces the server kept in the path would break the
             // markdown link (and the server's inline preview of it).
             let linkPath = path.replacingOccurrences(of: " ", with: "%20")
+            if let onUploaded {
+                onUploaded(linkPath)
+                return
+            }
             // Images and audio embed with a leading "!" (what the web app
             // inserts for supported media); other files stay plain links.
             let embed = mimeType.hasPrefix("image/") || mimeType.hasPrefix("audio/")
@@ -1492,11 +1555,11 @@ struct ComposeBar: View {
             appModel.shareItemsUploading.insert(item.directory)
             let remaining = Countdown(item.files.count)
             for file in item.files {
-                upload(fileURL: file, securityScoped: false) {
+                upload(fileURL: file, securityScoped: false, finished: {
                     guard remaining.tick() else { return }
                     ShareInbox.clear(item)
                     appModel.shareItemsUploading.remove(item.directory)
-                }
+                })
             }
         }
         messageFocused = true
@@ -1506,7 +1569,7 @@ struct ComposeBar: View {
     /// the bottom of the feed — only while the draft is empty and the
     /// topic is neither the user's own nor a reply's.
     private func syncTopicPrefill() {
-        guard showsTopicField, text.isEmpty, !topicPinnedByReply else { return }
+        guard !memo.active, showsTopicField, text.isEmpty, !topicPinnedByReply else { return }
         guard let last = keys.activeFeed?.messages.last else { return }
         if topicText.isEmpty || topicText == topicPrefill {
             topicText = last.subject
@@ -1543,7 +1606,7 @@ struct ComposeBar: View {
     }
 
     private func send() {
-        guard suggestions.isEmpty else { return }
+        guard !memo.active, suggestions.isEmpty else { return }
         if case .channel = mode, destination == nil,
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // No topic yet: the cursor goes to the topic field, which says
