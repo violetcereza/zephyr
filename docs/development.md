@@ -92,6 +92,8 @@ history limits.
 
 ## Documents
 
+- [interface.md](interface.md) — proposed iPhone and Mac layouts, annotated figures, and component library.
+- [summary_view_study.md](summary_view_study.md) — topic activity, indicators, and history.
 - [spec.md](spec.md) — product specification: vision, the Messages-style
   information architecture, UX spec, and milestones.
 - [architecture.md](architecture.md) — technical architecture: module layout,
