@@ -226,7 +226,7 @@ struct MessageFeedList: View {
 
 
     enum Item: Identifiable {
-        case daySeparator(String)
+        case daySeparator(Date)
         case unreadMarker
         case activity(FeedTimeline.Activity)
         // The destination feed renders both sides of a transition. Its
@@ -238,7 +238,7 @@ struct MessageFeedList: View {
             switch self {
             case .timelineHeader(_, let row, _): "hdr-\(row)"
             case .activity(let activity): activity.id
-            case .daySeparator(let label): "day-\(label)"
+            case .daySeparator(let day): "day-\(day.timeIntervalSince1970)"
             case .unreadMarker: FeedScroller.markerId
             case .message(let message, _, _): FeedScroller.rowId(message.id)
             }
@@ -326,7 +326,8 @@ struct MessageFeedList: View {
     func buildSections() -> [FeedSection] {
         var out: [FeedSection] = []
         var current = FeedSection()
-        var lastDay: DateComponents?
+        let calendar = Calendar.current
+        var lastDay: Date?
         var lastKey: ConversationKey?
         var lastSender: Int?
         var lastTimestamp = 0
@@ -342,17 +343,17 @@ struct MessageFeedList: View {
         }
         func startDayIfNeeded(for message: Message) {
             let date = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
-            let day = Calendar.current.dateComponents([.year, .month, .day], from: date)
+            let day = calendar.startOfDay(for: date)
             guard day != lastDay else { return }
-            current.items.append(.daySeparator(daySeparatorLabel(for: date)))
+            current.items.append(.daySeparator(day))
             lastDay = day
             lastSender = nil
         }
 
-        // A collapsed run keeps the date of its first message. Place the
-        // marker before the summary, just as it precedes a channel header.
         func appendActivity(_ group: FeedTimeline.Activity) {
-            if let first = group.messages.first { startDayIfNeeded(for: first) }
+            if let first = group.messages.first {
+                startDayIfNeeded(for: first)
+            }
             current.items.append(.activity(group))
             lastSender = nil
         }
@@ -652,19 +653,27 @@ struct MessageFeedList: View {
             conversationHeader(key, row: row, mode: mode)
         case .activity(let group):
             activityRow(group)
-        case .daySeparator(let label):
-            HStack(spacing: 8) {
-                if messageAppearance == .forum {
+        case .daySeparator(let day):
+            if messageAppearance == .chat {
+                Text(day, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 15)
+                    // The next bubble already adds 10 points above it.
+                    .padding(.bottom, 5)
+            } else {
+                HStack(spacing: 8) {
                     Rectangle()
                         .fill(.quaternary)
                         .frame(height: 1)
+                    Text(daySeparatorLabel(for: day))
+                        .font(.body.weight(.semibold).smallCaps())
+                        .foregroundStyle(.secondary)
                 }
-                Text(label)
-                    .font(.body.weight(.semibold).smallCaps())
-                    .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
         case .unreadMarker:
             HStack(spacing: 8) {
                 Rectangle()
