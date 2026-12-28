@@ -104,6 +104,7 @@ final class FeedScroller {
     @ObservationIgnored private var rowStamps: [Int: Int] = [:]
     /// The content offset as of the layout pass each row last reported in.
     @ObservationIgnored private var rowOffsets: [Int: CGFloat] = [:]
+    @ObservationIgnored private var rowOwners: [Int: UUID] = [:]
     @ObservationIgnored private var settledStamp = 0
     @ObservationIgnored private var endStamp = 0
     @ObservationIgnored private var stamp = 0
@@ -310,7 +311,8 @@ final class FeedScroller {
         restCheck?.cancel()
     }
 
-    func rowFrameChanged(_ row: Int, _ frame: CGRect) {
+    func rowFrameChanged(_ row: Int, _ frame: CGRect, owner: UUID) {
+        rowOwners[row] = owner
         stamp &+= 1
         rows[row] = frame
         rowStamps[row] = stamp
@@ -324,7 +326,12 @@ final class FeedScroller {
     /// in place (a re-render can do that), and it will report again, or
     /// not move at all. Forgetting it read as a viewport with no rows in
     /// it.
-    func rowDisappeared(_ row: Int) {
+    func rowDisappeared(_ row: Int, owner: UUID) {
+        // A page prepend can rebuild the section before its previous
+        // incarnation disappears. Only retire the reporting view's frame.
+        guard rowOwners[row] == owner else {
+            return
+        }
         if let frame = rows[row], frame.maxY > 0, frame.minY < viewportHeight,
            let offset = rowOffsets[row], abs(offset - contentOffset) < 0.5 {
             return
@@ -334,6 +341,7 @@ final class FeedScroller {
     }
 
     private func forget(_ row: Int) {
+        rowOwners[row] = nil
         rows[row] = nil
         rowStamps[row] = nil
         rowOffsets[row] = nil
@@ -1068,15 +1076,25 @@ struct FeedScrolling: ViewModifier {
     }
 }
 
+private struct FeedRowGeometry: ViewModifier {
+    let row: Int
+    let scroller: FeedScroller
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .scrollView)
+        } action: { frame in
+            scroller.rowFrameChanged(row, frame, owner: owner)
+        }
+        .onDisappear { scroller.rowDisappeared(row, owner: owner) }
+    }
+}
+
 extension View {
     /// A message row in the feed: reports its live frame to the scroller.
     func feedRow(_ row: Int, scroller: FeedScroller) -> some View {
-        onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .scrollView)
-        } action: { frame in
-            scroller.rowFrameChanged(row, frame)
-        }
-        .onDisappear { scroller.rowDisappeared(row) }
+        modifier(FeedRowGeometry(row: row, scroller: scroller))
     }
 
     /// The feed's end sentinel: reports where the feed really ends. The

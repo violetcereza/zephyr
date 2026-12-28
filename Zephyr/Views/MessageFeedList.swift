@@ -694,7 +694,10 @@ struct MessageFeedList: View {
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .onAppear {
+                        // A preview's initial fetch owns the model. If this
+                        // loader survives the swap it won't appear again.
+                        .onChange(of: model.awaitsServer, initial: true) { _, waiting in
+                            guard !waiting else { return }
                             Task { await model.fetchOlder() }
                         }
                         .id("feed-older")
@@ -725,7 +728,8 @@ struct MessageFeedList: View {
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .onAppear {
+                        .onChange(of: model.awaitsServer, initial: true) { _, waiting in
+                            guard !waiting else { return }
                             Task { await model.fetchNewer() }
                         }
                         .id("feed-newer")

@@ -219,9 +219,10 @@ struct FeedMotion: ViewModifier {
                 // Collapsing earlier messages can leave too little content
                 // above the anchor. Project its top at the start of history
                 // only after the row and scroll geometry have caught up.
-                if feed.topAnchorSpace == 0, previous == frame, feed.model.haveOldest {
+                if feed.topAnchorSpace == 0, previous == frame,
+                   feed.model.haveOldest || feed.model.awaitsServer {
                     let target = motion.anchor.wantedTop(rowHeight: frame.height, viewportHeight: scroll.viewportHeight)
-                    let missing = target - frame.minY - scroll.distanceFromStart
+                    let missing = target - frame.minY - max(0, scroll.distanceFromStart)
                     if missing > 2 {
                         feed.topAnchorSpace = min(missing, scroll.viewportHeight)
                     }
