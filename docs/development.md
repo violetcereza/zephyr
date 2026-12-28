@@ -185,3 +185,22 @@ vane topic header while its first bubble is in the lower half of the screen.
 Check that the bubble stays put when the two preceding Radiation shield
 posts collapse into a summary. Look for a height change during preparation,
 a resize cancellation, or repeated offsets separated by the top inset.
+
+### Reproduce a cold history replacement
+
+Run `make timeline-check ARGS="--delay-ms 800 --preview-rows 6"` on Mac.
+For iPhone Chat use `-TimelineDelayMS 800 -TimelinePreviewRows 4` with
+the simulator arguments above. These Debug demo controls delay only message
+requests and limit only the cached channel preview, not the server result.
+Start a new process for each cold run. The first channel switch should
+replace the preview with 11 rows; subsequent switches reuse loaded models.
+Compare 200, 400, 800 and 1150 ms to move the response across animation
+and reveal. Keep delays within the observation window: the driver switches
+every two seconds and drift tracking ends one second after reveal.
+
+Check a captured iPhone run with `python3 Scripts/timeline-check.py --trace
+<path> --cycles 8 --preview-rows 4`. LOAD shows the cache state, row count
+and time since feed creation. STALE_DISAPPEAR means a departing view tried
+to retire a frame already owned by another view (or already gone). Watch
+for MISSING followed by BIND to a neighbor and DRIFT after LOAD: even a
+perfect final position can hide a visible detour.

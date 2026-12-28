@@ -449,6 +449,16 @@ public final class MessageListModel: Identifiable {
             .filter { admits($0, in: store) }
             .sorted { $0.id < $1.id }
         if !cached.isEmpty {
+            #if DEBUG
+            // Reproduce a partial launch cache without changing real accounts.
+            if case .channel = narrow, UserDefaults.standard.bool(forKey: "ScreenshotMode") {
+                let limit = UserDefaults.standard.integer(forKey: "TimelinePreviewRows")
+                if limit > 0 {
+                    applyCachedWindow(Array(cached.suffix(limit)))
+                    return
+                }
+            }
+            #endif
             applyCachedWindow(cached)
             return
         }

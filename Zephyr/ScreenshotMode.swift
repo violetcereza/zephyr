@@ -117,12 +117,31 @@ enum ScreenshotMode {
             userId: DemoRealm.selfUserId, realmName: DemoRealm.realmName)])
         let credentials = InMemoryCredentialStore()
         try? credentials.setAPIKey("demo", realmURL: DemoRealm.realmURL, email: DemoRealm.selfEmail)
+        var transport = DemoRealm.transport(
+            now: now ?? DemoRealm.referenceDate, timeZone: DemoRealm.referenceTimeZone)
+        #if DEBUG
+        let delay = defaults.integer(forKey: "TimelineDelayMS")
+        if delay > 0 { transport = DelayedHistory(base: transport, milliseconds: delay) }
+        #endif
         return try! GlobalStore(
             accountsStore: accounts, credentials: credentials,
-            transport: DemoRealm.transport(
-                now: now ?? DemoRealm.referenceDate, timeZone: DemoRealm.referenceTimeZone),
+            transport: transport,
             enablePresencePings: false, persistsToDisk: false)
     }
+
+    #if DEBUG
+    private struct DelayedHistory: ApiTransport {
+        let base: any ApiTransport
+        let milliseconds: Int
+
+        nonisolated func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            if request.url?.path == "/api/v1/messages", request.httpMethod == "GET" {
+                try await Task.sleep(for: .milliseconds(milliseconds))
+            }
+            return try await base.perform(request)
+        }
+    }
+    #endif
 
     // MARK: Pictures
 

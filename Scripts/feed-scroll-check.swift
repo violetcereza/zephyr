@@ -337,6 +337,14 @@ final class CheckWindow: NSWindow {
     func restore() async {
         section("leaving and coming back")
         let source = CGRect(x: 0, y: 400, width: 500, height: 80)
+        let probe = model.makeScroller()
+        let old = UUID(), replacement = UUID()
+        probe.rowFrameChanged(1, .zero, owner: old)
+        probe.rowFrameChanged(1, source, owner: replacement)
+        probe.rowDisappeared(1, owner: old)
+        check(probe.rows[1] == source, "a retiring preview cannot erase its replacement")
+        probe.rowDisappeared(1, owner: replacement)
+        check(probe.rows[1] == nil, "a retiring replacement clears its own frame")
         let regular = FeedRowPosition(id: 1, frame: source, viewportHeight: 800)
         let motion = FeedRowPosition(id: 1, frame: source, viewportHeight: 800, preserveTop: true)
         check(regular.wantedTop(rowHeight: 80, viewportHeight: 750) == 370,
