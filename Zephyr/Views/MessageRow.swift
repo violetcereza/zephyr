@@ -120,15 +120,6 @@ struct MessageRow: View {
             MessageContentView(
                 content: content, connection: store.connection)
                 .environment(\.mentionReader, store.mentionReader(for: message))
-                // Same menu over the text: selectable Text otherwise
-                // substitutes the system edit menu on right-click,
-                // which a SwiftUI .contextMenu can't override on
-                // macOS — the AppKit overlay intercepts instead.
-                #if os(macOS)
-                .overlay { RightClickMenu { messageMenu() } }
-                #else
-                .contextMenu { messageMenu() }
-                #endif
         }
     }
 
@@ -160,6 +151,12 @@ struct MessageRow: View {
                     timeLabel(timeText).hidden()
                 }
                 messageBody
+                    #if os(macOS)
+                    // Selectable text otherwise substitutes AppKit's edit menu.
+                    .overlay { RightClickMenu { messageMenu() } }
+                    #else
+                    .contextMenu { messageMenu() }
+                    #endif
                 if !message.reactions.isEmpty {
                     ReactionsRow(store: store, message: message)
                 }
@@ -177,6 +174,14 @@ struct MessageRow: View {
         #else
         return Color(uiColor: .secondarySystemBackground)
         #endif
+    }
+
+    private var bubbleShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: !outgoing && !showHeader ? 3 : 18,
+            bottomLeadingRadius: !outgoing && joinsNext ? 3 : 18,
+            bottomTrailingRadius: outgoing && joinsNext ? 3 : 18,
+            topTrailingRadius: outgoing && !showHeader ? 3 : 18)
     }
 
     private var chatRow: some View {
@@ -211,11 +216,13 @@ struct MessageRow: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(bubbleColor, in: UnevenRoundedRectangle(
-                    topLeadingRadius: !outgoing && !showHeader ? 3 : 18,
-                    bottomLeadingRadius: !outgoing && joinsNext ? 3 : 18,
-                    bottomTrailingRadius: outgoing && joinsNext ? 3 : 18,
-                    topTrailingRadius: outgoing && !showHeader ? 3 : 18))
+                .background(bubbleColor, in: bubbleShape)
+                #if os(macOS)
+                .overlay { RightClickMenu { messageMenu() } }
+                #else
+                .contentShape(.contextMenuPreview, bubbleShape)
+                .contextMenu { messageMenu() }
+                #endif
                 if !message.reactions.isEmpty {
                     ReactionsRow(store: store, message: message)
                 }
@@ -682,9 +689,7 @@ struct MessageRow: View {
         }
     }
 
-    /// The message context menu — one builder, attached both to the row
-    /// and to the selectable text subtree (whose system menu would
-    /// otherwise replace it).
+    /// Shared by the row, forum body, and complete chat bubble.
     @ViewBuilder
     private func messageMenu() -> some View {
         if offersConversationJump {
@@ -720,6 +725,9 @@ struct MessageRow: View {
                         selfUserId: store.selfUserId)))
                 }
             }
+            Button("Add Reaction", systemImage: "face.smiling") {
+                interaction.showReactionPicker = true
+            }
             Button(isStarred ? "Unstar" : "Star", systemImage: "star") {
                 store.setStarred(!isStarred, messageId: message.id)
             }
@@ -753,7 +761,7 @@ struct MessageRow: View {
                 if store.reminderForMessage(message.id) != nil {
                     reminderMenuItems()
                 } else {
-                    Menu("Remind Me About This") {
+                    Menu("Remind Me About This", systemImage: "clock") {
                         reminderMenuItems()
                     }
                 }
