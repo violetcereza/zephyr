@@ -36,6 +36,10 @@ enum BadgePolicy: String, CaseIterable, Identifiable {
     }
 }
 
+enum MessageAppearance: String {
+    case forum, chat
+}
+
 enum DmSortOrder: String, CaseIterable, Identifiable {
     case lastMessage
     case activity
@@ -128,6 +132,7 @@ private struct GeneralSettings: View {
     @AppStorage("messageRetentionYears") private var messageRetentionYears = 5
     @AppStorage(MediaFileCache.sizeLimitKey) private var mediaCacheLimitMB =
         MediaFileCache.defaultSizeLimitMB
+    @AppStorage("messageAppearance") private var messageAppearance = MessageAppearance.forum
     @AppStorage("dmSortOrder") private var dmSortOrder = DmSortOrder.lastMessage.rawValue
     @AppStorage("recentSearchLimit") private var recentSearchLimit = 5
     @AppStorage("channelsAboveDMs") private var channelsAboveDMs = true
@@ -308,6 +313,10 @@ private struct GeneralSettings: View {
             Toggle("Only the selected channel shows its topics", isOn: $topicsFollowSelection)
             Toggle("Muted channels and topics in Combined", isOn: $combinedShowsMuted)
             Toggle("Server name in window titles", isOn: $serverNameInTitles)
+            Picker("Message appearance:", selection: $messageAppearance) {
+                Text("Forum").tag(MessageAppearance.forum)
+                Text("Chat").tag(MessageAppearance.chat)
+            }
             Picker("Sort direct messages by:", selection: $dmSortOrder) {
                 ForEach(DmSortOrder.allCases) { order in
                     Text(order.label).tag(order.rawValue)
@@ -388,6 +397,10 @@ private struct GeneralSettings: View {
                 Toggle("Only the selected channel shows its topics", isOn: $topicsFollowSelection)
                 Toggle("Muted channels and topics in Combined", isOn: $combinedShowsMuted)
                 Toggle("Server name in window titles", isOn: $serverNameInTitles)
+                Picker("Message appearance", selection: $messageAppearance) {
+                    Text("Forum").tag(MessageAppearance.forum)
+                    Text("Chat").tag(MessageAppearance.chat)
+                }
                 Picker("Sort direct messages by", selection: $dmSortOrder) {
                     ForEach(DmSortOrder.allCases) { order in
                         Text(order.label).tag(order.rawValue)

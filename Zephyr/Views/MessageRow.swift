@@ -11,6 +11,8 @@ struct MessageRow: View {
     let store: PerAccountStore
     let message: Message
     let showHeader: Bool
+    let joinsNext: Bool
+    let appearance: MessageAppearance
     let cache: MessageContentCache
     var useMatchHighlights = false
     /// Set in cross-conversation feeds: the control row swaps quoted
@@ -85,8 +87,53 @@ struct MessageRow: View {
         #endif
     }
 
-    var body: some View {
-        let _ = PerfLog.render("MessageRow")
+    @ViewBuilder private var editHistoryButton: some View {
+        if message.lastEditTimestamp != nil {
+            Button {
+                interaction.showEditHistory = true
+            } label: {
+                Text("Edited")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .underline()
+            }
+            .buttonStyle(.plain)
+            .help("Show edit history")
+            .popover(isPresented: $interaction.showEditHistory) {
+                EditHistoryView(store: store, message: message)
+            }
+        }
+    }
+
+    @ViewBuilder private var messageBody: some View {
+        if isEditing {
+            InlineMessageEditor(store: store, messageId: message.id)
+        } else if let widget = MessageWidget.parse(message) {
+            MessageWidgetView(widget: widget, store: store, messageId: message.id)
+                // Polls/todos are what the message window is for;
+                // surface its tip on one.
+                .popoverTip(MessageWindowTip())
+                .onAppear {
+                    MessageWindowTip.supportsMultipleWindows =
+                        supportsMultipleWindows
+                }
+        } else {
+            MessageContentView(
+                content: content, connection: store.connection)
+                .environment(\.mentionReader, store.mentionReader(for: message))
+                // Same menu over the text: selectable Text otherwise
+                // substitutes the system edit menu on right-click,
+                // which a SwiftUI .contextMenu can't override on
+                // macOS — the AppKit overlay intercepts instead.
+                #if os(macOS)
+                .overlay { RightClickMenu { messageMenu() } }
+                #else
+                .contextMenu { messageMenu() }
+                #endif
+        }
+    }
+
+    private var forumRow: some View {
         HStack(alignment: .top, spacing: 10) {
             if showHeader {
                 AvatarView(store: store, userId: message.senderId, size: 32)
@@ -101,21 +148,7 @@ struct MessageRow: View {
                         // timestamp lives right-aligned in the row gutter).
                         Text(message.senderFullName)
                             .font(.body.weight(.semibold))
-                        if message.lastEditTimestamp != nil {
-                            Button {
-                                interaction.showEditHistory = true
-                            } label: {
-                                Text("Edited")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                                    .underline()
-                            }
-                            .buttonStyle(.plain)
-                            .help("Show edit history")
-                            .popover(isPresented: $interaction.showEditHistory) {
-                                EditHistoryView(store: store, message: message)
-                            }
-                        }
+                        editHistoryButton
                     }
                     .padding(.top, 10)
                 } else {
@@ -127,36 +160,92 @@ struct MessageRow: View {
                     // messages are separated by exactly the label's height.
                     timeLabel(timeText).hidden()
                 }
-                if isEditing {
-                    InlineMessageEditor(store: store, messageId: message.id)
-                } else if let widget = MessageWidget.parse(message) {
-                    MessageWidgetView(widget: widget, store: store, messageId: message.id)
-                        // Polls/todos are what the message window is for;
-                        // surface its tip on one.
-                        .popoverTip(MessageWindowTip())
-                        .onAppear {
-                            MessageWindowTip.supportsMultipleWindows =
-                                supportsMultipleWindows
-                        }
-                } else {
-                    MessageContentView(
-                        content: content, connection: store.connection)
-                        .environment(\.mentionReader, store.mentionReader(for: message))
-                        // Same menu over the text: selectable Text otherwise
-                        // substitutes the system edit menu on right-click,
-                        // which a SwiftUI .contextMenu can't override on
-                        // macOS — the AppKit overlay intercepts instead.
-                        #if os(macOS)
-                        .overlay { RightClickMenu { messageMenu() } }
-                        #else
-                        .contextMenu { messageMenu() }
-                        #endif
-                }
+                messageBody
                 if !message.reactions.isEmpty {
                     ReactionsRow(store: store, message: message)
                 }
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    private var outgoing: Bool { message.senderId == store.selfUserId }
+
+    private var bubbleColor: Color {
+        guard keys.selectedMediaId == nil, isKeySelected || isMultiSelected else {
+            return baseBubbleColor
+        }
+        // Primary darkens the bubble in light mode and lightens it in dark mode.
+        return baseBubbleColor.mix(with: .primary, by: isKeySelected ? 0.16 : 0.10)
+    }
+
+    private var baseBubbleColor: Color {
+        if outgoing { return Color(red: 0.05, green: 0.32, blue: 0.78) }
+        #if os(macOS)
+        return Color(nsColor: .controlBackgroundColor)
+        #else
+        return Color(uiColor: .secondarySystemBackground)
+        #endif
+    }
+
+    private static let chatAvatarSize: CGFloat = 32
+
+    private var chatRow: some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            if !outgoing {
+                if joinsNext {
+                    Color.clear.frame(width: Self.chatAvatarSize, height: 1)
+                } else {
+                    AvatarView(store: store, userId: message.senderId, size: Self.chatAvatarSize)
+                }
+            }
+            VStack(alignment: outgoing ? .trailing : .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if showHeader && !outgoing {
+                        let colors: [Color] = [.blue, .purple, .teal, .indigo, .pink, .brown]
+                        Text(message.senderFullName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(colors[Int(message.senderId.magnitude % UInt(colors.count))])
+                    }
+                    if outgoing && !isEditing {
+                        messageBody
+                            .foregroundStyle(.white)
+                            .tint(.white)
+                    } else {
+                        messageBody
+                    }
+                    HStack {
+                        Text(timeText).font(.caption2)
+                        editHistoryButton
+                    }
+                    .foregroundStyle(outgoing ? Color.white.opacity(0.8) : Color.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(bubbleColor, in: UnevenRoundedRectangle(
+                    topLeadingRadius: !outgoing && !showHeader ? 3 : 18,
+                    bottomLeadingRadius: !outgoing && joinsNext ? 3 : 18,
+                    bottomTrailingRadius: outgoing && joinsNext ? 3 : 18,
+                    topTrailingRadius: outgoing && !showHeader ? 3 : 18))
+                if !message.reactions.isEmpty {
+                    ReactionsRow(store: store, message: message)
+                }
+            }
+            .frame(maxWidth: 560, alignment: outgoing ? .trailing : .leading)
+        }
+        .padding(outgoing ? .leading : .trailing, 36)
+        .frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
+        .padding(.top, showHeader ? 10 : 1)
+    }
+
+    var body: some View {
+        let _ = PerfLog.render("MessageRow")
+        Group {
+            if appearance == .chat {
+                chatRow
+            } else {
+                forumRow
+            }
         }
         .padding(.vertical, 1)
         .padding(.horizontal, 4)
@@ -164,14 +253,12 @@ struct MessageRow: View {
             isLinkTarget
                 ? Color.yellow.opacity(0.22)
                 : mentionsReader ? Color.accentColor.opacity(0.07) : .clear,
-            in: RoundedRectangle(cornerRadius: 6))
-        // Selection reads as a system-highlight outline, not a fill; the
-        // anchor gets the full ring, extended members a lighter one.
+            in: RoundedRectangle(cornerRadius: appearance == .chat ? Self.chatAvatarSize / 2 : 6))
         // While an attachment inside the message is selected, only its
         // accent ring shows — the message stays the keyboard context
         // (reply/star/j/k) without reading as a second selection.
         .overlay {
-            if keys.selectedMediaId == nil {
+            if appearance == .forum, keys.selectedMediaId == nil {
                 if isKeySelected {
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(Self.selectionColor, lineWidth: 2)
@@ -246,7 +333,7 @@ struct MessageRow: View {
         // realized, or waiting for it to appear (the feed reveals it).
         .onChange(of: keys.messageActionRequest) { consumeActionRequest() }
         .onAppear { consumeActionRequest() }
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: appearance == .chat && outgoing ? .topLeading : .topTrailing) {
             // Fixed layout (opacity gating, not insertion) so the star sits
             // in exactly the same spot as control and as starred indicator.
             // macOS reveals on hover; touch reveals on tap (selection).
@@ -384,8 +471,10 @@ struct MessageRow: View {
                 // hover controls line up beside it; the row holds a line
                 // open for it (the sender line, or a follow-on message's
                 // own time line). The star sits just to its left.
-                timeLabel(timeText)
-                    .padding(.top, showHeader ? 2 : 1)
+                if appearance == .forum {
+                    timeLabel(timeText)
+                        .padding(.top, showHeader ? 2 : 1)
+                }
             }
             .padding(.top, showHeader ? 8 : 0)
         }

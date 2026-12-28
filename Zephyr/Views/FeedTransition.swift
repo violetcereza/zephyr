@@ -22,7 +22,7 @@ struct FeedSnapshot {
 
     var messageIDs: Set<Int> {
         switch item {
-        case .message(let message, _): [message.id]
+        case .message(let message, _, _): [message.id]
         case .activity(let group): Set(group.messages.map(\.id))
         default: []
         }
@@ -155,8 +155,9 @@ extension MessageFeedList {
     @ViewBuilder
     func snapshotRow(_ item: Item) -> some View {
         switch item {
-        case .message(let message, let showHeader):
-            MessageRow(store: store, message: message, showHeader: showHeader, cache: cache,
+        case .message(let message, let showHeader, let joinsNext):
+            MessageRow(store: store, message: message, showHeader: showHeader,
+                       joinsNext: joinsNext, appearance: messageAppearance, cache: cache,
                        useMatchHighlights: false, showsConversationJump: false,
                        offersConversationJump: offersConversationJump, isTimelineSnapshot: true)
         default: feedRow(item)

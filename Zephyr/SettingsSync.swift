@@ -18,6 +18,7 @@ final class SettingsSync {
     static let syncedKeys: [String] = [
         "badgePolicy",
         "dmSortOrder",
+        "messageAppearance",
         "channelsAboveDMs",
         "topicsFollowSelection",
         "combinedShowsMuted",
