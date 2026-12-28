@@ -123,33 +123,84 @@ final class FeedTransitionCoordinator {
     }
 }
 
+private struct ChatActivitySummary: View {
+    let store: PerAccountStore
+    let count: Int
+    let topics: [String]
+    let participants: [Int]
+    @ScaledMetric(relativeTo: .subheadline) private var countSize: CGFloat = 10.5
+
+    var body: some View {
+        HStack(spacing: 8.4) {
+            Text(count == 1 ? "1 message" : "\(count) messages")
+                .font(.system(size: countSize))
+            HStack(spacing: 5.6) {
+                ForEach(topics, id: \.self) { topic in
+                    Text(topic)
+                        .font(.system(size: 11))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .overlay(Capsule().stroke(.secondary.opacity(0.4), lineWidth: 1))
+                }
+            }
+            HStack(spacing: -7) {
+                ForEach(participants.prefix(4), id: \.self) { id in
+                    AvatarView(store: store, userId: id, size: 22.4)
+                        .saturation(0)
+                        .overlay(Circle().stroke(.background, lineWidth: 1.4))
+                }
+            }
+        }
+        .foregroundStyle(.secondary)
+        .fixedSize()
+        .padding(.horizontal, 16)
+        .contentShape(.rect)
+    }
+}
+
 extension MessageFeedList {
+    @ViewBuilder
     func activityRow(_ group: FeedTimeline.Activity) -> some View {
         let topics = group.messages.map { $0.subject.isEmpty ? "General chat" : $0.subject }
-        let names = group.messages.map(\.senderFullName)
-        let labels = [topics, names].map { values in
-            var seen = Set<String>()
-            return values.filter { seen.insert($0).inserted }.formatted(.list(type: .and))
-        }
-        return Button {
+        let uniqueTopics = orderedUnique(topics)
+        let topicLabel = uniqueTopics.formatted(.list(type: .and))
+        let names = orderedUnique(group.messages.map(\.senderFullName)).formatted(.list(type: .and))
+        let button = Button {
             guard case .topic(let streamId, _) = model.narrow else { return }
             timeline?.preferred = group.nextRow ?? model.messages.last?.id
             expandChannel?(streamId)
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.up.chevron.down")
-                Text("\(group.messages.count) · \(labels[0])").fontWeight(.medium)
-                Text(labels[1]).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+            if messageAppearance == .chat {
+                ChatActivitySummary(store: store, count: group.messages.count, topics: uniqueTopics,
+                                    participants: orderedUnique(group.messages.map(\.senderId)))
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.up.chevron.down")
+                    Text("\(group.messages.count) · \(topicLabel)").fontWeight(.medium)
+                    Text(names).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+                .lineLimit(1)
+                .padding(8)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                .padding(.vertical, 4)
             }
-            .font(.caption)
-            .lineLimit(1)
-            .padding(8)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-            .padding(.vertical, 4)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Show channel activity, \(group.messages.count) messages in \(labels[0]) by \(labels[1])")
+        .accessibilityLabel("Show channel activity, \(group.messages.count) messages in \(topicLabel) by \(names)")
+        if messageAppearance == .chat {
+            ScrollView(.horizontal) { button }
+                .scrollIndicators(.hidden)
+                .padding(.vertical, 15)
+        } else {
+            button
+        }
+    }
+
+    private func orderedUnique<T: Hashable>(_ values: [T]) -> [T] {
+        var seen = Set<T>()
+        return values.filter { seen.insert($0).inserted }
     }
 
     @ViewBuilder
