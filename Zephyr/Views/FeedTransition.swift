@@ -118,7 +118,8 @@ final class FeedTransitionCoordinator {
               let frame = visible[id] else { return nil }
         let source = Self.snapshot(visible, summaries, height: height, memo: memo)
         guard source[FeedScroller.rowId(id)] != nil else { return nil }
-        return FeedTransition(anchor: FeedRowPosition(id: id, frame: frame, viewportHeight: height),
+        return FeedTransition(anchor: FeedRowPosition(id: id, frame: frame, viewportHeight: height,
+                                                      preserveTop: true),
                               source: source)
     }
 }

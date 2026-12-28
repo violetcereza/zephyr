@@ -17,7 +17,10 @@ struct FeedRowPosition: Equatable {
     /// off by a single edge.
     var anchorY: CGFloat
 
-    init(id: Int, frame: CGRect, viewportHeight height: CGFloat) {
+    private let transitionTop: CGFloat?
+
+    init(id: Int, frame: CGRect, viewportHeight height: CGFloat, preserveTop: Bool = false) {
+        transitionTop = preserveTop ? frame.minY : nil
         self.id = id
         top = frame.minY / height
         bottom = frame.maxY / height
@@ -32,6 +35,11 @@ struct FeedRowPosition: Equatable {
     /// feed reads upward from it; a row that covered the viewport (a
     /// post taller than the window, being read) goes back by its anchor.
     func wantedTop(rowHeight: CGFloat, viewportHeight height: CGFloat) -> CGFloat {
+        // Channel and topic composers leave different usable heights. The
+        // motion overlay uses points, not fractions of the new viewport.
+        if let transitionTop, transitionTop < height, transitionTop + rowHeight > 0 {
+            return transitionTop
+        }
         if (0...1).contains(bottom) { return bottom * height - rowHeight }
         if (0...1).contains(top) { return top * height }
         return anchorY * (height - rowHeight)
