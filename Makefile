@@ -81,6 +81,10 @@ perf: mac
 	  -destination 'platform=macOS' -showBuildSettings build 2>/dev/null \
 	  | awk -F' = ' '/ BUILT_PRODUCTS_DIR/{print $$2; exit}')/Zephyr.app/Contents/MacOS/Zephyr" -perfLog YES
 
+.PHONY: timeline-check
+timeline-check:
+	python3 Scripts/timeline-check.py $(ARGS)
+
 # The feed's scroll controller, checked outside the app against a
 # synthetic feed and real wheel events (Scripts/feed-scroll-check.swift).
 # Opens a window on the main screen and keeps the display awake for the

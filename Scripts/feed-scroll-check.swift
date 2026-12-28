@@ -336,6 +336,15 @@ final class CheckWindow: NSWindow {
 
     func restore() async {
         section("leaving and coming back")
+        let source = CGRect(x: 0, y: 400, width: 500, height: 80)
+        let regular = FeedRowPosition(id: 1, frame: source, viewportHeight: 800)
+        let motion = FeedRowPosition(id: 1, frame: source, viewportHeight: 800, preserveTop: true)
+        check(regular.wantedTop(rowHeight: 80, viewportHeight: 750) == 370,
+              "ordinary restore keeps the bottom fraction")
+        check(motion.wantedTop(rowHeight: 80, viewportHeight: 750) == 400,
+              "summary transition keeps the screen position")
+        check(motion.wantedTop(rowHeight: 80, viewportHeight: 350) < 350,
+              "an offscreen target falls back to proportional restoration")
         for (name, up) in [("under the tall post", 200), ("inside the tall post", 2000),
                            ("deeper inside it", 3000), ("above it", 3900), ("far above it", 4500)] as [(String, CGFloat)] {
             await fresh(convo, opening: .end)

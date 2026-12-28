@@ -183,6 +183,9 @@ struct FeedMotion: ViewModifier {
                     // feed is still hidden. Settle against the new bounds.
                     if old.width == new.width, feed.transition?.destination.isEmpty == true { return }
                     feed.topAnchorSpace = 0
+                    #if DEBUG
+                    feed.scroller.layoutDebug?.stop("resize")
+                    #endif
                     feed.transition = nil
                     feed.anchorSpace = 0
                 }
@@ -194,6 +197,14 @@ struct FeedMotion: ViewModifier {
                     feed.anchorSpace = 0
                 }
             }
+            #if DEBUG
+            .overlay {
+                if FeedLayoutDebug.overlay, let debug = feed.scroller.layoutDebug {
+                    FeedLayoutInspector(feed: feed, debug: debug)
+                }
+            }
+            .onDisappear { feed.scroller.layoutDebug?.stop("disappear") }
+            #endif
             .task { await animate() }
     }
 
@@ -202,6 +213,13 @@ struct FeedMotion: ViewModifier {
         guard let motion = feed.transition else { return }
         defer { feed.transition = nil }
         let scroll = feed.scroller
+        #if DEBUG
+        let debug = scroll.layoutDebug
+        debug?.begin(motion, reduced: feed.reduceMotion)
+        debug?.sample(scroll)
+        var result = "cancelled"
+        defer { debug?.finish(scroll, reason: result) }
+        #endif
         // Bound preparation when a history refresh removes the anchor or native
         // limits prevent exact placement. The measured frames decide readiness.
         let deadline = ContinuousClock.now + .milliseconds(450)
@@ -210,6 +228,9 @@ struct FeedMotion: ViewModifier {
             guard !Task.isCancelled, feed.transition != nil, !scroll.readerHasScrolled else { return }
             if let frame = scroll.rows[motion.anchor.id], scroll.viewportHeight > 0 {
                 if previous == frame, scroll.hasPlaced(motion.anchor) {
+                    #if DEBUG
+                    debug?.log("SETTLED")
+                    #endif
                     break
                 }
                 // Collapsing earlier messages can leave too little content
@@ -227,16 +248,31 @@ struct FeedMotion: ViewModifier {
                     let missing = scroll.viewportHeight - end + frame.minY - target
                     if missing > 2 {
                         feed.anchorSpace = min(missing, scroll.viewportHeight)
+                        #if DEBUG
+                        debug?.log("SPACER requested=\(feed.anchorSpace)")
+                        #endif
                     }
                 }
                 previous = frame
             }
             try? await Task.sleep(for: .milliseconds(16))
         }
+        #if DEBUG
+        if ContinuousClock.now >= deadline { debug?.log("TIMEOUT") }
+        if feed.reduceMotion { result = "reduced" }
+        #endif
         guard !Task.isCancelled, feed.transition != nil, !feed.reduceMotion else { return }
+        #if DEBUG
+        result = "missing-anchor"
+        #endif
         let destination = FeedTransitionCoordinator.snapshot(
             scroll.rows, feed.activityFrames.rows, height: scroll.viewportHeight, memo: feed.sectionsMemo)
         guard destination[FeedScroller.rowId(motion.anchor.id)] != nil else { return }
+        #if DEBUG
+        result = "cancelled"
+        debug?.animate(destination)
+        debug?.log("SUMMARY count=\(feed.sectionsMemo.rendered.keys.filter { $0.hasPrefix("activity-") }.count)")
+        #endif
         feed.transition?.destination = destination
         try? await Task.sleep(for: .milliseconds(16))
         guard !Task.isCancelled, feed.transition != nil else { return }
@@ -246,6 +282,9 @@ struct FeedMotion: ViewModifier {
            !scroll.readerHasScrolled, feed.keys.highlightMessageId == nil {
             scroll.place(.parked(motion.anchor))
         }
+        #if DEBUG
+        if !Task.isCancelled, feed.transition != nil { result = "reveal" }
+        #endif
     }
 }
 

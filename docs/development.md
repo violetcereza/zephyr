@@ -141,3 +141,47 @@ a copy of the app with its own bundle ID and container, and takes the screen
 for a few seconds, after the simulators. The shared kit in
 `Scripts/screenshots/` (kit.sh, the bezel and window tools) is the same in
 every Twarge app: change it in one and copy it to the others.
+
+### Debug channel ↔ topic scroll jumps
+
+In the Debug scheme's Run environment, set `ZEPHYR_TIMELINE_TRACE=1`
+for console events or `ZEPHYR_TIMELINE_OVERLAY=1` for a noninteractive
+inspector (or both). Open a topic from a channel, then return, leaving
+the feed untouched for a second after each animation. Repeat near the
+end of history. Filter the console for `timeline ` and group by feed ID.
+
+Blue outlines are live message rows, yellow outlines are activity groups,
+and purple marks extra end space. Green is the requested row top and red
+is the live top. During animation these show the underlying layout, not
+the animated copies. Overlay-only mode keeps recent events available via
+`expr scroller.layoutDebug?.dumpHistory()` in a feed breakpoint.
+
+Compare BEGIN and ANIMATE, then check HANDOFF (live row top minus the
+destination snapshot top just before reveal). DRIFT reports movement
+over 2 points relative to that live baseline for the next second, not
+placement error. STOP ends measurement on reader input, resize, departure
+or expiry. Compare changes with PLACE/BIND/SCROLL, GEOMETRY and requested
+versus applied SPACER events. A TIMEOUT means preparation reached its
+deadline; it does not by itself establish a visible jump.
+
+Run `make timeline-check` on a Mac with the display awake. It builds an
+unsigned Debug app and opens a demo window, switching between the featured
+topic and its channel twice. It checks that activity groups are present
+only in the topic, the source-to-snapshot shift, handoff and post-reveal
+drift are each at most 2 pt, and every transition settles and finishes.
+Use `make timeline-check ARGS="--cycles 10 --window 1000x700"` for a
+longer run, or `--trace .build/timeline.log` to check an existing run
+with the matching cycle count. Use normal motion for this animation test.
+The driver changes selection, not pointer focus; it does not test clicking
+a specific summary or interrupting a transition.
+
+For an iPhone simulator Debug build, launch with `-ScreenshotMode YES
+-ScreenshotView topic -TimelineCycles 8` and `ZEPHYR_TIMELINE_TRACE=1`.
+On branches with Chat appearance, add `-messageAppearance chat`. Capture
+stdout and check with `--trace <path> --cycles 8`. The simulator app stays
+open after printing completion. For the upper-bound case, omit TimelineCycles,
+open the hardware channel, scroll to its oldest messages, and tap the Wind
+vane topic header while its first bubble is in the lower half of the screen.
+Check that the bubble stays put when the two preceding Radiation shield
+posts collapse into a summary. Look for a height change during preparation,
+a resize cancellation, or repeated offsets separated by the top inset.

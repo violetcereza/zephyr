@@ -154,6 +154,9 @@ final class FeedScroller {
     @ObservationIgnored private let hasRow: (Int) -> Bool
     @ObservationIgnored private let hasMarker: () -> Bool
     /// Placement diagnostics, when someone is listening.
+    #if DEBUG
+    @ObservationIgnored let layoutDebug = FeedLayoutDebug.make()
+    #endif
     @ObservationIgnored var trace: ((String) -> Void)?
     /// Called after each layout pass, once the frames are read: for what
     /// else follows the rows (the floating conversation header).
@@ -437,6 +440,11 @@ final class FeedScroller {
         default:
             userScrolling = false
         }
+        #if DEBUG
+        layoutDebug?.phase = String(describing: phase)
+        layoutDebug?.log("PHASE \(phase)")
+        if userScrolling { layoutDebug?.stop("reader") }
+        #endif
         phaseScrolling = phase.isScrolling
         animating = phase == .animating
         hitTestRestore?.cancel()
@@ -492,6 +500,10 @@ final class FeedScroller {
         viewportHeight = new.containerHeight
         distanceFromStart = new.offset + new.topInset
         contentOffset = new.offset
+        #if DEBUG
+        layoutDebug?.geometry = new
+        layoutDebug?.log("GEOMETRY offset=\(new.offset) extent=\(new.contentHeight) viewport=\(new.containerHeight)")
+        #endif
         restsOnBottom = !new.offBottom
         geometryNearBottom = new.nearBottom
         if phaseScrolling, old.offset != new.offset {
@@ -619,6 +631,9 @@ final class FeedScroller {
             began: now, deadline: now + lasting, abandon: abandon,
             // An open's first check waits out the first layout.
             lastAssert: assertNow ? now : now + .milliseconds(150))
+        #if DEBUG
+        layoutDebug?.log("PLACE \(target)")
+        #endif
         trace?("place \(target)")
         if assertNow { assert(mayDetour: true) }
         refresh()
@@ -796,6 +811,9 @@ final class FeedScroller {
             flight?.lastAssert = clock.now
             return
         }
+        #if DEBUG
+        layoutDebug?.log("EXACT id=\(id) top=\(top) y=\(y)")
+        #endif
         if let animation {
             withAnimation(animation) { proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: y)) }
         } else {
@@ -893,6 +911,9 @@ final class FeedScroller {
     /// Points the binding at a child, placed as given. Edges only: a
     /// same-value write would still notify.
     private func bind(_ id: String, at placement: UnitPoint) {
+        #if DEBUG
+        layoutDebug?.log("BIND id=\(id) y=\(placement.y)")
+        #endif
         if anchorPlacement != placement { anchorPlacement = placement }
         if anchorId != id {
             trace?("bind \(id)")
@@ -902,6 +923,9 @@ final class FeedScroller {
 
     private func scroll(to id: String, anchor: UnitPoint, animated: Bool) {
         guard let proxy else { return }
+        #if DEBUG
+        layoutDebug?.log("SCROLL id=\(id) y=\(anchor.y) animated=\(animated)")
+        #endif
         if animated {
             withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: anchor) }
         } else {

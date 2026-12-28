@@ -162,6 +162,27 @@ enum ScreenshotMode {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))
             if let destination { selection.wrappedValue = destination }
+            #if DEBUG && (os(macOS) || targetEnvironment(simulator))
+            let cycles = defaults.integer(forKey: "TimelineCycles")
+            if view == .topic, cycles > 0, let destination {
+                // Allow the initial feed to load and each reveal probe to finish.
+                try? await Task.sleep(for: .seconds(2))
+                for cycle in 1...cycles {
+                    print("timeline-check cycle=\(cycle)")
+                    selection.wrappedValue = .channel(streamId: DemoRealm.featuredTopic.channel)
+                    try? await Task.sleep(for: .seconds(2))
+                    selection.wrappedValue = destination
+                    try? await Task.sleep(for: .seconds(2))
+                }
+                print("timeline-check complete")
+                #if os(macOS)
+                NSApp.terminate(nil)
+                #else
+                fflush(nil)
+                #endif
+                return
+            }
+            #endif
             guard view == .filter else { return }
             search.filterText = DemoRealm.searchTerm
             search.loadAllTopicsIfNeeded()

@@ -403,6 +403,9 @@ struct MessageFeedList: View {
                         timeline?.register(model: model, store: store, scroller: scroller,
                                            memo: sectionsMemo, activity: activityFrames)
                         scroller.onLayout = {
+                            #if DEBUG
+                            scroller.layoutDebug?.sample(scroller)
+                            #endif
                             timeline?.record(scroller, activityFrames)
                             pinnedHeader.update(
                                 rows: scroller.rows, viewportHeight: scroller.viewportHeight
@@ -747,6 +750,12 @@ struct MessageFeedList: View {
                 // scroll anchor couldn't reach).
                 Color.clear
                     .frame(height: 12 + anchorSpace)
+                    #if DEBUG
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        scroller.layoutDebug?.spacer = height - 12
+                        scroller.layoutDebug?.log("SPACER applied=\(height - 12)")
+                    }
+                    #endif
                     .feedEnd(scroller: scroller)
             }
             .scrollTargetLayout()
