@@ -7,6 +7,25 @@ import ZulipAPI
 import ZulipContent
 import ZulipModel
 
+/// Hug short content, but never let an inflexible child widen the bubble.
+/// Measure at the proposed width so paragraphs wrap at their final width.
+private struct BubbleContentLayout: Layout {
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(.init(width: proposal.width, height: nil))
+        return CGSize(width: min(size.width, proposal.width ?? size.width), height: size.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: .init(width: bounds.width, height: nil))
+    }
+}
+
 struct MessageRow: View {
     let store: PerAccountStore
     let message: Message
@@ -199,26 +218,29 @@ struct MessageRow: View {
                 }
             }
             VStack(alignment: outgoing ? .trailing : .leading, spacing: 3) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if showHeader && !outgoing {
-                        let colors: [Color] = [.blue, .purple, .teal, .indigo, .pink, .brown]
-                        Text(message.senderFullName)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(colors[Int(message.senderId.magnitude % UInt(colors.count))])
+                BubbleContentLayout {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if showHeader && !outgoing {
+                            let colors: [Color] = [.blue, .purple, .teal, .indigo, .pink, .brown]
+                            Text(message.senderFullName)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(colors[Int(message.senderId.magnitude % UInt(colors.count))])
+                        }
+                        if outgoing && !isEditing {
+                            messageBody
+                                .foregroundStyle(.white)
+                                .tint(.white)
+                        } else {
+                            messageBody
+                        }
+                        HStack {
+                            Text(timeText).font(.caption2)
+                            editHistoryButton
+                        }
+                        .foregroundStyle(outgoing ? Color.white.opacity(0.8) : Color.secondary)
                     }
-                    if outgoing && !isEditing {
-                        messageBody
-                            .foregroundStyle(.white)
-                            .tint(.white)
-                    } else {
-                        messageBody
-                    }
-                    HStack {
-                        Text(timeText).font(.caption2)
-                        editHistoryButton
-                    }
-                    .foregroundStyle(outgoing ? Color.white.opacity(0.8) : Color.secondary)
                 }
+                .clipped()
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(bubbleColor, in: UnevenRoundedRectangle(
@@ -230,7 +252,7 @@ struct MessageRow: View {
                     ReactionsRow(store: store, message: message)
                 }
             }
-            .frame(maxWidth: 560, alignment: outgoing ? .trailing : .leading)
+            .frame(minWidth: 0, maxWidth: 560, alignment: outgoing ? .trailing : .leading)
         }
         .padding(outgoing ? .leading : .trailing, 36)
         .frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)

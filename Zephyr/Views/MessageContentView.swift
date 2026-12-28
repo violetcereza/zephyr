@@ -279,6 +279,19 @@ private struct CodeBlockView: View {
     }
 }
 
+/// Let the available column width size the preview, not the intrinsic
+/// width of the downloaded image. Reserve the same space while loading.
+private extension View {
+    func mediaPreviewFrame(_ size: CGSize) -> some View {
+        Color.clear
+            .aspectRatio(size.width / size.height, contentMode: .fit)
+            .frame(maxWidth: size.width)
+            .overlay { self }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(.rect)
+    }
+}
+
 /// Consecutive image previews in an adaptive grid.
 private struct ImageGalleryView: View {
     let images: [ImageNode]
@@ -426,8 +439,7 @@ private struct MessageVideoView: View {
                         Rectangle().fill(.quaternary.opacity(0.5))
                     }
                 }
-                .frame(width: 280, height: 158)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .mediaPreviewFrame(CGSize(width: 280, height: 158))
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: 44))
                     .foregroundStyle(.white.opacity(0.9))
@@ -911,8 +923,7 @@ private struct MessageImageView: View {
                 }
             }
         }
-        .frame(width: displaySize.width, height: displaySize.height)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .mediaPreviewFrame(displaySize)
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(
