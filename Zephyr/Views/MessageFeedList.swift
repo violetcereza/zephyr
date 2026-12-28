@@ -12,6 +12,7 @@ import ZulipModel
 /// wants — open here, follow this arrival, land on that message, reveal
 /// the selection — and draws from the three things it publishes.
 struct MessageFeedList: View {
+    static let horizontalInset: CGFloat = 16
     @AppStorage("messageAppearance") var messageAppearance = MessageAppearance.forum
 
     /// How conversation-run headers render: hidden (single-topic/DM
@@ -730,6 +731,11 @@ struct MessageFeedList: View {
                             switch item {
                             case .message:
                                 feedRow(item)
+                            case .activity where messageAppearance == .chat:
+                                // Measure the full viewport for transition snapshots too.
+                                feedRow(item)
+                                    .timelineFrame(item.id, in: activityFrames)
+                                    .padding(.horizontal, -Self.horizontalInset)
                             default:
                                 feedRow(item).timelineFrame(item.id, in: activityFrames)
                             }
@@ -776,7 +782,7 @@ struct MessageFeedList: View {
             }
             .scrollTargetLayout()
             .opacity(transition == nil || reduceMotion ? 1 : 0)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Self.horizontalInset)
             // Hover, cursor rects, and clicks pause while scrolling.
             // Content only — the scroll view itself still receives
             // wheel/trackpad events, and the jump-to-bottom overlay
@@ -813,7 +819,7 @@ struct MessageFeedList: View {
                     // Inset as the stack is, so it sits exactly over its
                     // run's own header.
                     conversationHeader(key, row: firstRow, mode: headerMode)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Self.horizontalInset)
                 }
             }
             .opacity(transition == nil || reduceMotion ? 1 : 0)

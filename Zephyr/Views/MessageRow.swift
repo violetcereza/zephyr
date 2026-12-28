@@ -8,6 +8,7 @@ import ZulipContent
 import ZulipModel
 
 struct MessageRow: View {
+    static let horizontalInset: CGFloat = 4
     let store: PerAccountStore
     let message: Message
     let showHeader: Bool
@@ -248,7 +249,7 @@ struct MessageRow: View {
             }
         }
         .padding(.vertical, 1)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Self.horizontalInset)
         .background(
             isLinkTarget
                 ? Color.yellow.opacity(0.22)

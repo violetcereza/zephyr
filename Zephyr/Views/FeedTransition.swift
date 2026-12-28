@@ -149,7 +149,6 @@ private struct ChatActivitySummary: View {
         }
         .foregroundStyle(.secondary)
         .fixedSize()
-        .padding(.horizontal, 16)
         .contentShape(.rect)
     }
 }
@@ -187,6 +186,8 @@ extension MessageFeedList {
         .accessibilityLabel("Show channel activity, \(group.messages.count) messages in \(topicLabel) by \(names)")
         if messageAppearance == .chat {
             ScrollView(.horizontal) { button }
+                .contentMargins(.horizontal, Self.horizontalInset + MessageRow.horizontalInset,
+                                for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .padding(.vertical, 15)
         } else {
