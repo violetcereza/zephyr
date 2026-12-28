@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import LazyPager
+#endif
 import ImageIO
 import UniformTypeIdentifiers
 import ZulipAPI
@@ -78,8 +81,12 @@ struct MediaReader: View {
     @Environment(\.dismiss) private var dismiss
     @State private var position: ReaderItem.ID?
     @State private var controls = true
+    #if os(iOS)
+    @State private var opacity: CGFloat = 1
+    #else
     @State private var zoomed = false
     @State private var pull: CGFloat = 0
+    #endif
     @State private var loaded: [String: ReaderAsset] = [:]
     @State private var failures: Set<String> = []
     @State private var attempts: [String: Int] = [:]
@@ -104,17 +111,36 @@ struct MediaReader: View {
     private var current: ReaderItem { items[index] }
 
     var body: some View {
+        // Capture the current assets so hosted pages refresh when downloads finish.
+        let image = { [loaded, failures, position] (item: ReaderItem) in
+            ReaderImage(item: item, asset: loaded[item.id.path],
+                        thumbnail: item.id == request.item.id ? request.thumbnail : nil,
+                        active: item.id == position, failed: failures.contains(item.id.path)) {
+                self.failures.remove(item.id.path)
+                attempts[item.id.path, default: 0] += 1
+            }
+        }
         ZStack {
+            #if os(iOS)
+            Color.black.opacity(opacity).ignoresSafeArea()
+            LazyPager(data: items, page: Binding(
+                get: { index },
+                set: { if let item = items[safe: $0] { position = item.id } }
+            ), content: image)
+            .zoomable(min: 1, max: 8)
+            .onDismiss(backgroundOpacity: $opacity) { dismiss() }
+            .onTap { controls.toggle() }
+            // LazyPager retains its original index binding when the feed changes.
+            .id(items.map(\.id))
+            .contextMenu { actions }
+            .ignoresSafeArea()
+            #else
             Color.black.opacity(max(0.45, 1 - pull / 500)).ignoresSafeArea()
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(items) { item in
-                        ReaderPage(item: item, asset: loaded[item.id.path],
-                                   thumbnail: item.id == request.item.id ? request.thumbnail : nil,
-                                   active: item.id == position, failed: failures.contains(item.id.path),
-                                   retry: { failures.remove(item.id.path); attempts[item.id.path, default: 0] += 1 },
-                                   zoomed: $zoomed, controls: $controls, pull: $pull,
-                                   close: { dismiss() })
+                        ReaderPage(image: image(item), zoomed: $zoomed, controls: $controls,
+                                   pull: $pull, close: { dismiss() })
                             .containerRelativeFrame([.horizontal, .vertical])
                             .clipped()
                             .id(item.id)
@@ -129,13 +155,16 @@ struct MediaReader: View {
             .scrollDisabled(zoomed)
             .offset(y: pull)
             .ignoresSafeArea()
+            #endif
             if controls { toolbar }
         }
         .preferredColorScheme(.dark)
         .presentationBackground(.clear)
+        #if !os(iOS)
         .onChange(of: position) { _, _ in
             zoomed = false
         }
+        #endif
         .background {
             // Keep only the focused original and its two immediate neighbors.
             // Stable path IDs let an in-flight prefetch become the visible load.
@@ -213,42 +242,89 @@ struct MediaReader: View {
     private var toolbar: some View {
         VStack {
             HStack {
-                Button("Close", systemImage: "xmark") { dismiss() }
+                Button { dismiss() } label: {
+                    readerIcon("Close", systemImage: "xmark")
+                }
                 Spacer()
                 if let message = current.message {
                     VStack {
                         Text(message.sender).font(.headline).lineLimit(1)
                         Text(message.date.formatted()).font(.caption)
                     }
-                    .shadow(radius: 3)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .readerPill()
                 }
                 Spacer()
-                Menu("Actions", systemImage: "ellipsis") {
+                Menu {
                     actions
+                } label: {
+                    readerIcon("Actions", systemImage: "ellipsis")
                 }
+                .menuIndicator(.hidden)
             }
+            .buttonStyle(.plain)
             Spacer()
-            HStack(spacing: 20) {
-                Button("Previous", systemImage: "chevron.left") { move(-1) }.disabled(index == 0)
-                Text("\(index + 1) of \(items.count)").monospacedDigit().shadow(radius: 3)
-                Button("Next", systemImage: "chevron.right") { move(1) }
-                    .disabled(index == items.count - 1)
-            }
+            Text("\(index + 1) of \(items.count)")
+                .font(.subheadline.weight(.medium))
+                .monospacedDigit()
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .readerPill()
         }
         .labelStyle(.iconOnly)
-        .readerButtonStyle()
-        .controlSize(.large)
-        .padding()
+        .padding([.top, .horizontal])
+        .padding(.bottom, 8)
+    }
+
+    private func readerIcon(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.body.weight(.semibold))
+            .frame(width: 44, height: 44)
+            .readerPill()
+            .contentShape(Circle())
     }
 }
 
-private struct ReaderPage: View {
+private struct ReaderImage: View {
     let item: ReaderItem
     let asset: ReaderAsset?
     let thumbnail: PlatformImage?
     let active: Bool
     let failed: Bool
     let retry: () -> Void
+
+    var body: some View {
+        ZStack {
+            Group {
+                if let animation = asset?.animation, active {
+                    TimelineView(.animation) { context in
+                        Image(decorative: animation.frame(at: context.date.timeIntervalSinceReferenceDate),
+                              scale: 1).resizable()
+                    }
+                } else if let image = asset?.image {
+                    Image(decorative: image, scale: 1).resizable()
+                } else if let thumbnail {
+                    Image(platform: thumbnail).resizable()
+                }
+            }
+            .scaledToFit()
+            .accessibilityLabel(item.node.alt ?? "Image")
+            if failed {
+                Button("Retry", systemImage: "arrow.clockwise") { retry() }
+                    .readerButtonStyle()
+            } else if asset == nil && thumbnail == nil {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+    }
+}
+
+#if !os(iOS)
+private struct ReaderPage: View {
+    let image: ReaderImage
     @Binding var zoomed: Bool
     @Binding var controls: Bool
     @Binding var pull: CGFloat
@@ -260,40 +336,17 @@ private struct ReaderPage: View {
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack {
-                Group {
-                    if let animation = asset?.animation, active {
-                        TimelineView(.animation) { context in
-                            Image(decorative: animation.frame(at: context.date.timeIntervalSinceReferenceDate),
-                                  scale: 1).resizable()
-                        }
-                    } else if let image = asset?.image {
-                        Image(decorative: image, scale: 1).resizable()
-                    } else if let thumbnail {
-                        Image(platform: thumbnail).resizable()
-                    }
-                }
-                .scaledToFit()
+            image
                 .scaleEffect(max(1, scale * magnification))
                 .offset(x: offset.width + translation.width, y: offset.height + translation.height)
-                .accessibilityLabel(item.node.alt ?? "Image")
-                if failed {
-                    Button("Retry", systemImage: "arrow.clockwise") { retry() }
-                        .readerButtonStyle()
-                } else if asset == nil && thumbnail == nil {
-                    ProgressView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { setScale(scale > 1 ? 1 : 2.5) }
-            .onTapGesture { controls.toggle() }
-            .simultaneousGesture(MagnifyGesture()
-                .updating($magnification) { value, state, _ in state = value.magnification }
-                .onEnded { setScale(scale * $0.magnification) })
-            .simultaneousGesture(drag(in: geometry.size))
+                .onTapGesture(count: 2) { setScale(scale > 1 ? 1 : 2.5) }
+                .onTapGesture { controls.toggle() }
+                .simultaneousGesture(MagnifyGesture()
+                    .updating($magnification) { value, state, _ in state = value.magnification }
+                    .onEnded { setScale(scale * $0.magnification) })
+                .simultaneousGesture(drag(in: geometry.size))
         }
-        .onChange(of: active) { _, visible in
+        .onChange(of: image.active) { _, visible in
             if !visible { scale = 1; offset = .zero }
         }
     }
@@ -308,13 +361,13 @@ private struct ReaderPage: View {
         DragGesture().updating($translation) { value, state, _ in
             if scale > 1 { state = value.translation }
         }.onChanged { value in
-            if active && scale == 1 && value.translation.height > abs(value.translation.width) {
+            if image.active && scale == 1 && value.translation.height > abs(value.translation.width) {
                 pull = value.translation.height
             }
         }.onEnded { value in
             if scale > 1 {
-                let width = CGFloat(asset?.image.width ?? 1)
-                let height = CGFloat(asset?.image.height ?? 1)
+                let width = CGFloat(image.asset?.image.width ?? 1)
+                let height = CGFloat(image.asset?.image.height ?? 1)
                 let fit = min(size.width / width, size.height / height)
                 let x = max(0, (width * fit * scale - size.width) / 2)
                 let y = max(0, (height * fit * scale - size.height) / 2)
@@ -326,8 +379,8 @@ private struct ReaderPage: View {
             withAnimation(.snappy) { pull = 0 }
         }
     }
-
 }
+#endif
 
 private nonisolated struct ReaderAsset: Sendable {
     let image: CGImage
@@ -357,6 +410,14 @@ private nonisolated struct ReaderExport: Transferable {
 }
 
 private extension View {
+    func readerPill() -> some View {
+        #if os(visionOS)
+        background(.regularMaterial, in: Capsule())
+        #else
+        glassEffect(.regular, in: Capsule())
+        #endif
+    }
+
     func readerButtonStyle() -> some View {
         #if os(visionOS)
         buttonStyle(.bordered)

@@ -1,5 +1,5 @@
 {
-  "originHash" : "e13f1f2ab2fc89e6b3a22c1b2a9af026a59714b208917b9758a27fe07a7fa381",
+  "originHash" : "1234fef96bc819cc996c9b0a41a47bea757a7eee21631626a4998996fafba5f6",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -26,6 +26,15 @@
       "state" : {
         "revision" : "83ccafb50878ed7ea8886f4a3b107fa4caece252",
         "version" : "2.14.5"
+      }
+    },
+    {
+      "identity" : "swiftui-lazypager",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gh123man/SwiftUI-LazyPager.git",
+      "state" : {
+        "revision" : "be4b1952c1054e8b7802863005184eefd42104bd",
+        "version" : "1.2.1"
       }
     }
   ],

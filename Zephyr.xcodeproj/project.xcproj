@@ -12,6 +12,12 @@
   },
   "packages": [
     {
+      "kind": "remote",
+      "repository": "https://github.com/gh123man/SwiftUI-LazyPager.git",
+      "version": {
+        "version": "1.2.1",
+      },
+    }, {
       "kind": "local",
       "path": "Packages/ZulipKit",
     },
@@ -235,6 +241,9 @@
       ],
       "package-product-members": [
         {
+          "product-name": "LazyPager",
+          "build-phase": { "build-phase": "frameworks", "platforms": [ "ios" ] },
+        }, {
           "product-name": "ZulipAPI",
           "build-phase": { "build-phase": "frameworks" },
         }, {

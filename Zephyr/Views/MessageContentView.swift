@@ -901,6 +901,8 @@ private struct MessageImageView: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(
                     selectionRing ?? .clear, lineWidth: selectionRing != nil ? 3 : 0))
+        // Aspect-fill pixels outside the crop must not intercept neighboring taps.
+        .contentShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture {
             keys?.selectMedia(mediaId) { openReader() }
             #if os(macOS)
